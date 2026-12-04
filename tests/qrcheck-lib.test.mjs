@@ -275,3 +275,9 @@ test("QA-17: C12 catches the same receipt re-encoded (115.0 vs 115.00; Z vs Saud
   ], { now: NOW });
   assert.deepEqual(rows.map((r) => r.duplicate_of), [null, "r1", "r1", null]);
 });
+
+test("R2-06: check sources cite primary documents, never internal project files", () => {
+  const text = JSON.stringify(describeChecks());
+  assert.ok(!/agenticweb-docs|SPIKES/.test(text));
+  assert.match(describeChecks(["C10"]).checks[0].source, /Security Features Implementation Standards.*Detailed Technical Guidelines/);
+});

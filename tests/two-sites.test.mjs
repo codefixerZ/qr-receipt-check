@@ -312,3 +312,12 @@ async function runTurnWrapped(setup, AssistantMount) {
     Engine.prototype.loadTop = proto;
   }
 }
+
+test("O-R2-4: an empty reply that is not a step limit gets the 'empty answer' text, not the step-limit text", async () => {
+  await loadSamplePage(NOW);
+  const { AssistantMount, EMPTY_ANSWER_TEXT } = await import("../shared/assistant-mount.js");
+  const setup = await setUp((call) => (call.role === "caller" && !call.results.length ? { tool: "website_list_receipts", args: {} } : { text: "" }));
+  const run = await runTurnWrapped(setup, AssistantMount);
+  assert.equal(run.result.text, EMPTY_ANSWER_TEXT);
+  assert.equal(setup.router.chats("caller").length, 2);
+});

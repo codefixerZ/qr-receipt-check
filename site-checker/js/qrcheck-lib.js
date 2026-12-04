@@ -8,16 +8,17 @@
 // It runs the same in the browser, in the bridge frame and in Node tests.
 //
 // Format and consistency checks only. Not a ZATCA validation and not tax advice.
-// Rule sources (see agenticweb-docs/SPIKES.md, SP-2):
+// Rule sources (primary ZATCA documents, zatca.gov.sa):
 //   [SEC]  ZATCA Security Features Implementation Standards v1.2 (2023-05-19), section 4.1, pp. 25-26
 //   [XML]  ZATCA E-Invoice XML Implementation Standard v1.2 (2023-05-19), BR-KSA-40 p. 55,
 //          BR-DEC-13/14 p. 47, data types table p. 9
 //   [QRG]  ZATCA "Guide to Develop a Compliant QR Code" (2021-11-18), pp. 3-8
 //   [DTG]  ZATCA E-invoicing Detailed Technical Guidelines v2 (Nov 2022), QR tag table
 
-export const LIB_VERSION = "1.1.0";
+export const LIB_VERSION = "1.1.1";
 // 1.1.0 (QA-09, QA-10, QA-17): bounded messages; C04 warns on hidden control and
 // text-direction characters; C12 compares the instant and the amount, not their spelling.
+// 1.1.1: C10 cites the primary ZATCA documents (no internal document references).
 
 /** Standard VAT rate since 2020-07-01, as a fraction of the VAT-inclusive total: 15/115. */
 export const VAT_NUMERATOR = 15;
@@ -108,7 +109,7 @@ export const CHECK_CATALOGUE = Object.freeze({
     title: "Phase 2 signature consistency (not in this version)",
     meaning: "Not checked. The primary ZATCA documents disagree on what tag 6 holds (raw 32-byte hash or its base64 text) and on the exact bytes tag 7 signs, so a check would not be reliable. Phase 2 fields are reported as present, signature not checked.",
     failStatus: "not checked",
-    source: "agenticweb-docs/SPIKES.md, SP-2",
+    source: "ZATCA Security Features Implementation Standards v1.2, section 4.1 (tag 6 is 32 bytes) and Table 3 (tag 7 signs the XML hash), vs E-invoicing Detailed Technical Guidelines v2, pp. 58-61 (tag 6 = ds:DigestValue, tag 7 = ds:SignatureValue)",
   },
   C11: {
     title: "Claimed amount equals the QR total",

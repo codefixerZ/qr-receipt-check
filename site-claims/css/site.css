@@ -281,3 +281,16 @@ body > dialog button { margin-right: 8px; }
 .ledger select { width: 7em; }
 .verdict { padding: 1px 6px; }
 .verdict-banner { white-space: normal; flex-wrap: wrap; }
+
+/* R2-05: the exclusion reason wraps instead of being clipped. */
+.ledger .actions .excluded-reason { white-space: normal; min-width: 10em; max-width: 14em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* R2-01: in dark mode the runtime's settings links and warning hint use the dark palette
+   (the runtime colours them with --ns-primary, which the manifest keeps dark for white text). */
+@media (prefers-color-scheme: dark) {
+  #agent-app .ns-key-help > a, #agent-app .ns-key-providers a, #agent-app .ns-openrouter-key a, #agent-app .ns-otari-key a,
+  #agent-app .ns-settings a { color: var(--brand); border-color: var(--brand); }
+  #agent-app .ns-key-providers a { background: var(--card); }
+  #agent-app .ns-hint.warn { color: var(--warn); }
+  #agent-app .ns-hint { color: var(--muted); }
+}

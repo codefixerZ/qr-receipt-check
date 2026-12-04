@@ -14,6 +14,8 @@ const $ = (id) => document.getElementById(id);
 const IMAGE_TYPES = /^image\/(png|jpeg|webp)$/;
 const VERDICTS = ["Pass", "Warning", "Fail", "Unreadable"];
 let busy = false;
+// The receipt whose last typed amount was refused, so the message clears on the next valid edit.
+let amountError = null;
 // The receipt whose exclusion reason is being typed, if any.
 let excludingId = null;
 // The last focused control, so a re-render can put focus back where the visitor was.
@@ -46,7 +48,7 @@ function forgetThumbs() {
  *
  * :param entries: [{file: name, blob, claimed?, category?}].
  */
-async function addFiles(entries) {
+async function addFiles(entries, { samples = false } = {}) {
   if (busy) return;
   if (page.final) {
     say("This claim is final. Start a new claim to add receipts.");
@@ -54,6 +56,11 @@ async function addFiles(entries) {
   }
   busy = true;
   const notes = [];
+  // R2-04: the visitor's own photos are aged against today, not the sample claim's date.
+  if (!samples && page.claimDate !== null && entries.length) {
+    page.setClaimDate(null);
+    notes.push("The claim date is now today, because you added your own receipts.");
+  }
   const room = MAX_RECEIPTS - page.receipts.length;
   const accepted = [];
   for (const entry of entries) {
@@ -153,7 +160,7 @@ async function loadSamples({ confirm = true } = {}) {
     }
     // QA-06: the sample claim has a fixed claim date, so its policy answer never ages.
     page.setClaimDate(list.claim_date ? Date.parse(`${list.claim_date}T12:00:00Z`) : null);
-    await addFiles(entries);
+    await addFiles(entries, { samples: true });
   } catch (error) {
     say(`The sample receipts could not load: ${error.message}`);
   }
@@ -206,7 +213,9 @@ function findingsCell(receipt, row, summary) {
       el("dt", { text: "VAT number" }), el("dd", { class: "mono", text: row.fields.vat_number ?? "—" }),
       el("dt", { text: "Timestamp" }), el("dd", { class: "mono", text: row.fields.timestamp ?? "—" }),
       el("dt", { text: "VAT (SAR)" }), el("dd", { class: "mono", text: row.fields.vat ?? "—" }),
-      el("dt", { text: "File" }), el("dd", { class: "mono", text: receipt.file })),
+      el("dt", { text: "File" }), el("dd", { class: "mono", text: receipt.file }),
+      receipt.excluded ? el("dt", { text: "Excluded because" }) : null,
+      receipt.excluded ? el("dd", { dir: "auto", text: revealHidden(receipt.excludeReason) }) : null),
     el("ul", { class: "check-list" }, ...row.checks.filter((c) => c.status !== "pass").map((c) =>
       el("li", {}, el("span", { class: "mono id", text: `${c.id} ${c.status}` }), " ", el("span", { dir: "auto", text: c.message })))),
     summary.policy_flags.length ? el("ul", { class: "check-list" }, ...summary.policy_flags.map((f) =>
@@ -248,10 +257,20 @@ function render() {
         "aria-label": `Claimed amount for receipt ${r.id}`,
         onchange: (e) => {
           // QA-12: re-render after the browser has moved focus (Tab), then restore that focus.
-          const value = e.target.value;
+          const input = e.target;
+          const value = input.value;
           setTimeout(() => {
             const res = page.setClaimed(r.id, value);
-            if (!res.ok) say(res.reason);
+            if (res.ok) {
+              if (amountError === r.id) say("");
+              amountError = null;
+              return;
+            }
+            // R2-03: a refused amount is not kept in the field; the claim keeps its value.
+            amountError = r.id;
+            input.value = r.claimed;
+            input.setAttribute("aria-invalid", "true");
+            say(`Receipt ${r.id}: "${value.slice(0, 20)}" is not an amount. ${res.reason} Kept ${r.claimed || "no amount"}.`);
           }, 0);
         },
       });
@@ -267,7 +286,7 @@ function render() {
     let actions = null;
     if (r.excluded) {
       actions = el("div", {},
-        el("div", { class: "small", dir: "auto", text: `Excluded: ${revealHidden(r.excludeReason)}` }),
+        el("div", { class: "small excluded-reason", dir: "auto", title: revealHidden(r.excludeReason), text: `Excluded: ${revealHidden(r.excludeReason)}` }),
         locked ? null : el("button", { type: "button", class: "link-button", id: `include-${r.id}`, onclick: () => page.include(r.id), text: "Put back" }));
     } else if (excludingId === r.id) {
       actions = el("div", { class: "exclude-form" },
@@ -329,9 +348,17 @@ function renderSummary(rows) {
   append(totals,
     el("span", { text: `Included ${t.included_total_sar} SAR` }),
     el("span", { class: "muted", text: ` · ${t.included} included, ${t.excluded} excluded` }),
-    t.problems_included ? el("span", { class: "v-fail", text: ` · ${t.problems_included} with problems still included` }) : null);
+    t.problems_included ? el("span", { class: "v-fail", text: ` · ${t.problems_included} with problems still included` }) : null,
+    el("span", { class: "muted claim-date", text: ` · Claim date ${claimDateText()}` }));
   $("finalize").hidden = !!page.final;
   $("finalize").disabled = !rows.length;
+}
+
+/** R2-04: the date policy ages are measured on, shown in the summary strip. */
+function claimDateText() {
+  const opts = { day: "numeric", month: "short", year: "numeric" };
+  if (page.claimDate !== null) return `${new Date(page.claimDate).toLocaleDateString("en-GB", { ...opts, timeZone: "UTC" })} (sample claim)`;
+  return `${new Date(page.referenceTime()).toLocaleDateString("en-GB", opts)} (today)`;
 }
 
 function excludeFromPage(id) {
@@ -364,6 +391,8 @@ async function finalizeFromButton() {
   try {
     const res = page.finalize(args);
     say(res.ok ? `Claim finalised: ${res.reference}.` : res.reason);
+    // R2-02: the Finalise button is gone; put focus on the result's first action.
+    if (res.ok) setTimeout(() => $("download-csv")?.focus(), 0);
   } catch (error) {
     // AC-38: report the outcome as unknown; never repeat it automatically.
     say(`Finalising failed part-way; the outcome is unknown (${error.message}). Do not finalise again: reload the page and check.`);
@@ -383,7 +412,7 @@ function renderFinal(touched = false) {
   if (!page.final) return;
   if (csvUrl) URL.revokeObjectURL(csvUrl);
   // QA-11: a UTF-8 byte order mark so Excel shows Arabic names; it is not part of the hashed rows.
-  csvUrl = URL.createObjectURL(new Blob(["﻿", page.final.csv], { type: "text/csv;charset=utf-8" }));
+  csvUrl = URL.createObjectURL(new Blob(["\uFEFF", page.final.csv], { type: "text/csv;charset=utf-8" }));
   const box = el("div", { class: "final-box", id: "final-box" },
     el("div", { class: "stamp" }, el("span", { class: "stamp-label", text: "Final" }), el("span", { class: "stamp-ref", text: page.final.reference })),
     el("p", { text: `${plural(page.final.totals.included, "receipt")} included (${page.final.totals.included_total_sar} SAR), ${page.final.totals.excluded} excluded. Finalised ${page.final.finalizedAt.replace("T", " ").slice(0, 16)} UTC.` }),

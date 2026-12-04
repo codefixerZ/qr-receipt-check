@@ -18,6 +18,7 @@
 export const PEER_FETCH_TIMEOUT_MS = 30000;
 
 export const STEP_LIMIT_TEXT = "I stopped at my step limit before I could finish an answer. Nothing more will run for this message; if you confirmed a change, check the page. Try asking again, more simply.";
+export const EMPTY_ANSWER_TEXT = "The AI model returned an empty answer. Try asking again, or choose another model in AI model settings.";
 
 export class AssistantMount {
   /**
@@ -90,10 +91,30 @@ export class AssistantMount {
   static wrapStepLimit(engine) {
     const original = engine.runTurn.bind(engine);
     engine.runTurn = async (...args) => {
+      const from = engine.trace?.events?.length ?? 0;
       const result = await original(...args);
-      if (result && !String(result.text ?? "").trim() && !result.presentation) result.text = STEP_LIMIT_TEXT;
+      if (result && !String(result.text ?? "").trim() && !result.presentation) {
+        result.text = AssistantMount.hitStepLimit(engine, from) ? STEP_LIMIT_TEXT : EMPTY_ANSWER_TEXT;
+      }
       return result;
     };
+  }
+
+  /**
+   * Whether the front agent of the turn that started at trace index `from` used all its
+   * steps: every step that ends in tool calls leaves at least one tool_result under the
+   * agent's span, so fewer results than max_steps means it stopped for another reason
+   * (such as an empty reply from the provider).
+   */
+  static hitStepLimit(engine, from) {
+    const events = (engine.trace?.events || []).slice(from);
+    const top = events.find((e) => e.kind === "agent" && e.phase === "start" && e.isTopFrontMan);
+    if (!top) return false;
+    const results = events.filter((e) => e.kind === "tool_result" && e.parent === top.id).length;
+    const network = engine.top?.network;
+    const spec = network?.getAgentSpec?.(network.findFrontMan());
+    const max = spec?.max_steps || network?.config?.max_steps || 12;
+    return results >= max;
   }
 
   /**
