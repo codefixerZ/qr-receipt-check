@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "networks": {
+    "ksa_invoice_qr_check": {}
+  }
+}

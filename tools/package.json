@@ -1,0 +1,13 @@
+{
+  "name": "agenticweb-app-tools",
+  "private": true,
+  "description": "Dev-only tooling: fixture generation and image decode tests. Nothing here is served.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "devDependencies": {
+    "jpeg-js": "0.4.4",
+    "jsqr": "1.4.0",
+    "pngjs": "7.0.0",
+    "qrcode": "1.5.4"
+  }
+}

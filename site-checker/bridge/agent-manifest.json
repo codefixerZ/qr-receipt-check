@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "ksa_invoice_qr_check"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

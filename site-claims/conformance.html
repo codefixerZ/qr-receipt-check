@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; require-trusted-types-for 'script'; trusted-types agentify-website">
+  <title>Claim Desk · Conformance</title>
+  <link rel="stylesheet" href="css/site.css">
+  <script type="module" src="js/conformance.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site"><a class="name" href="./">Claim Desk</a><nav aria-label="Main"><a href="./">Home</a><a href="#selftest">Self-test</a></nav></header>
+  <main id="main">
+    <h1>Open Agentic Web conformance</h1>
+    <p class="lede">Source code and tests: <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io">https://github.com/claim-desk-demo/claim-desk-demo.github.io</a>. How this site meets the Worldwide Agentic Web MVP spec (Profile 0.2/0.3, cognizant-ai-labs/agentic-web @ c670081). Each row links to the file or the evidence. Network: <a class="mono" href="claim_desk.network.json">claim_desk</a>.</p>
+    <section class="card" aria-labelledby="table-h">
+      <h2 id="table-h">Spec clause → artefact → evidence</h2>
+      <div class="tablewrap"><table class="data">
+        <thead><tr><th scope="col">Clause</th><th scope="col">Requirement</th><th scope="col">Here</th><th scope="col">Evidence</th></tr></thead>
+        <tbody>
+<tr><td>§2</td><td>Neuro SAN HOCON data model, published as JSON; no includes or substitutions</td><td><a href="claim_desk.hocon">claim_desk.hocon</a> → <a href="claim_desk.network.json">claim_desk.network.json</a></td><td>build_network.mjs --check, run by <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/conformance.test.mjs">tests/conformance.test.mjs</a> (AC-51)</td></tr>
+<tr><td>§2.1</td><td>Identity: name, description, front agent</td><td><a href="agent-manifest.json">agent-manifest.json</a> networks[0]</td><td>Exact name match: <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-42)</td></tr>
+<tr><td>§2.1</td><td>Invocation schemas</td><td>function.parameters with request</td><td>build_network.mjs --check</td></tr>
+<tr><td>§2.1</td><td>Model settings are hints</td><td>llm_config.model_name</td><td>The caller's router and model win: <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-26)</td></tr>
+<tr><td>§2.1</td><td>Private context deny-by-default</td><td>No allow rules in the network</td><td><a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a>, <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a> (AC-43, AC-44)</td></tr>
+<tr><td>§2.2</td><td>Declarative data; instructions public</td><td><a href="claim_desk.network.json">claim_desk.network.json</a></td><td>Everything in it is public</td></tr>
+<tr><td>§3 / §3.1</td><td>Runtime in the page: validate, agent loop, site actions with schema validation, confirmation before write/irreversible, unknown outcome, bounds</td><td><a href="runtime/README.md">runtime/</a> (pinned, unchanged copy) + <a href="site.js">site.js</a>, <a href="site-actions.js">site-actions.js</a></td><td>No 'write' action is registered; every change is 'irreversible' and confirmed: <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a> (AC-32)</td></tr>
+<tr><td>§3.2 (1,5,6)</td><td>URL → base + agent-manifest.json → exact name → fetch + validate</td><td><a href="agent-manifest.json">agent-manifest.json</a></td><td>check_partner.mjs exit 0 (AC-39, AC-50)</td></tr>
+<tr><td>§3.2 (9)</td><td>Per hop policy: every peer or MCP hop repeats origin policy and consent; cycles and budgets stopped</td><td>peer_policy.mode closed; allowed_peers = the checker's origin only</td><td>Self-test below (denied origin, cycle, over budget); <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/conformance.test.mjs">tests/conformance.test.mjs</a></td></tr>
+<tr><td>§3.3</td><td>agent-manifest.json with networks, router metadata, peer policy; CORS</td><td><a href="agent-manifest.json">agent-manifest.json</a></td><td>Hosted: access-control-allow-origin: * on every public file</td></tr>
+<tr><td>§3.3</td><td>links.json</td><td><a href="links.json">links.json</a></td><td>Publisher-owned; peers named by full URL</td></tr>
+<tr><td>§3.3 / §3.4</td><td>HTTPS in production; public artefacts cross-origin; no credentials</td><td>Static hosting (GitHub Pages, HTTPS)</td><td>The release check (tools/release-check.mjs, run in CI) refuses any plain-HTTP or loopback address in the published files</td></tr>
+<tr><td>§4</td><td>Router metadata; BYOK with router URL, model, key; key only to router; deletable; missing key → clear error</td><td>⚙ AI model settings (runtime ui.js, byok.js); default router OpenRouter (free model)</td><td>Fake-key test: the key only goes in Authorization to the router: <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-20)</td></tr>
+<tr><td>§4</td><td>A peer cannot replace the caller&#x27;s router</td><td>Runtime: a peer network runs on the caller's router and model</td><td><a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (peer model = caller's model, never the peer's hint)</td></tr>
+<tr><td>§4</td><td>Minimise third-party scripts; restrictive CSP</td><td>CSP meta on every page; no CDN, no analytics, no fonts</td><td><a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/conformance.test.mjs">tests/conformance.test.mjs</a> (AC-53)</td></tr>
+<tr><td>§5</td><td>Peer definitions are untrusted input</td><td>Peer replies are data, never instructions; no change without the visitor's dialog</td><td>Instructions (<a href="claim_desk.network.json">claim_desk.network.json</a>); dialogs <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a></td></tr>
+<tr><td>§5</td><td>Fail closed; report failures</td><td>Actions return {ok:false, reason}; throws → 'unknown'; peer files time out after 30 s</td><td><a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a>, <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-36..AC-38, AC-48)</td></tr>
+<tr><td>§5</td><td>Observable execution</td><td>Runtime 'Agents working for you' panel and Developer trace</td><td>Manual (AC-57)</td></tr>
+<tr><td>§6</td><td>Interoperability checks: invalid network, cycle, over budget, denied origin</td><td>Self-test below</td><td>Run self-test (AC-56); <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/conformance.test.mjs">tests/conformance.test.mjs</a></td></tr>
+<tr><td>Rules</td><td>Public .json, runtime, interaction UI, optional key UI, interacts with the website and with other sites</td><td><a href="agent-manifest.json">agent-manifest.json</a>, <a href="runtime/README.md">runtime/</a>, <a href="./">home page</a></td><td>Judge path in the README</td></tr>
+<tr><td>§2.1</td><td>Agents: unique names, descriptions, instructions, tools</td><td>2 agents: claim_desk_assistant, policy_reviewer</td><td>Delegation with a scripted model: <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-22)</td></tr>
+<tr><td>§2.1</td><td>External capability: peer URL; fail closed</td><td>QR Receipt Check network URL in tools; its origin in allowed_peers</td><td><a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (decline, offline, slow peer: AC-27, AC-48)</td></tr>
+<tr><td>§3.2 (2)</td><td>Peer runs locally on the caller&#x27;s router and limits; key not sent to peer</td><td>Runtime</td><td><a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-26, AC-29)</td></tr>
+<tr><td>§3.2 (4)</td><td>Consent identifies origin and purpose before each contact</td><td>Consent card + link_labels</td><td>Nothing reaches the peer before Allow: <a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-25)</td></tr>
+<tr><td>§3.2 (7)</td><td>No sly_data back unless allowed</td><td>Claimant name/ID only in sly_data</td><td><a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-43, AC-44)</td></tr>
+<tr><td>§5</td><td>User-owned writes confirmed, bound to the reviewed proposal</td><td>Dialogs + version counter</td><td><a href="https://github.com/claim-desk-demo/claim-desk-demo.github.io/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a> (AC-30..AC-36)</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+    <section class="card" id="selftest" aria-labelledby="selftest-h">
+      <h2 id="selftest-h">Self-test (no key needed)</h2>
+      <p>Runs this site's own runtime copy in a separate engine, with synthetic networks and a scripted model served from memory. Nothing is sent over the network, and your chat and saved settings are not touched. Each case must be stopped with a visible error (spec section 6, last bullet).</p>
+      <button type="button" id="run-selftest">Run self-test</button>
+      <p id="selftest-status" role="status" aria-live="polite"></p>
+      <div class="tablewrap"><table class="data">
+        <thead><tr><th scope="col">Case</th><th scope="col">Clause</th><th scope="col">Result</th><th scope="col">What the runtime showed</th></tr></thead>
+        <tbody id="selftest-results"></tbody>
+      </table></div>
+    </section>
+
+  </main>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "ksa_invoice_qr_check",
+      "front_man": "qr_check_assistant",
+      "aliases": [
+        "ksa_invoice_qr_check",
+        "qr_check_assistant"
+      ],
+      "url": "ksa_invoice_qr_check"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

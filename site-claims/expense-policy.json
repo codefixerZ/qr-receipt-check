@@ -1,0 +1,30 @@
+{
+  "company": "Palm Grid Trading (fictional demo company)",
+  "policy_version": "2026-11",
+  "currency": "SAR",
+  "note": "A sample expense policy for this demo. Not advice for any real company.",
+  "rules": {
+    "P1": {
+      "title": "Only readable, consistent receipts",
+      "text": "Only receipts with verdict Pass or Warning can be claimed. A Fail or Unreadable receipt needs a replacement receipt or must be excluded."
+    },
+    "P2": {
+      "title": "Per-receipt caps",
+      "text": "Each receipt is capped by category. A receipt over its cap needs a manager's approval outside this tool, or must be excluded.",
+      "caps_sar": { "fuel": 300, "meals": 150, "office_supplies": 500, "travel": 1500, "other": 200 }
+    },
+    "P3": {
+      "title": "Age limit",
+      "text": "Receipts older than 90 days are not reimbursed.",
+      "max_age_days": 90
+    },
+    "P4": {
+      "title": "Business expenses only",
+      "text": "Personal expenses, such as family meals or personal shopping, are not reimbursable. The claimant excludes them with a reason."
+    },
+    "P5": {
+      "title": "Explain warnings",
+      "text": "A receipt with a Warning verdict needs a short note from the claimant, for example why its VAT is not 15/115 of the total."
+    }
+  }
+}

@@ -1,0 +1,15 @@
+# Dependencies (dev-only tooling; install with: cd tools && npm ci --ignore-scripts)
+node_modules/
+# Secrets and local settings: never commit keys or tokens
+.env
+.env.*
+*.pem
+*.key
+# Logs and OS files
+*.log
+*.jsonl
+.DS_Store
+# Local scratch
+/tmp/
+/qa-copy/
+publish/

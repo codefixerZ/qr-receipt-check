@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; require-trusted-types-for 'script'; trusted-types agentify-website">
+  <title>QR Receipt Check · Conformance</title>
+  <link rel="stylesheet" href="css/site.css">
+  <script type="module" src="js/conformance.js"></script>
+</head>
+<body class="checker">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site"><a class="name" href="./">QR Receipt Check</a><nav aria-label="Main"><a href="./">Home</a><a href="#selftest">Self-test</a></nav></header>
+  <main id="main">
+    <h1>Open Agentic Web conformance</h1>
+    <p class="lede">Source code and tests: <a href="https://github.com/codefixerZ/qr-receipt-check">https://github.com/codefixerZ/qr-receipt-check</a>. How this site meets the Worldwide Agentic Web MVP spec (Profile 0.2/0.3, cognizant-ai-labs/agentic-web @ c670081). Each row links to the file or the evidence. Network: <a class="mono" href="ksa_invoice_qr_check.network.json">ksa_invoice_qr_check</a>.</p>
+    <section class="card" aria-labelledby="table-h">
+      <h2 id="table-h">Spec clause → artefact → evidence</h2>
+      <div class="tablewrap"><table class="data">
+        <thead><tr><th scope="col">Clause</th><th scope="col">Requirement</th><th scope="col">Here</th><th scope="col">Evidence</th></tr></thead>
+        <tbody>
+<tr><td>§2</td><td>Neuro SAN HOCON data model, published as JSON; no includes or substitutions</td><td><a href="ksa_invoice_qr_check.hocon">ksa_invoice_qr_check.hocon</a> → <a href="ksa_invoice_qr_check.network.json">ksa_invoice_qr_check.network.json</a></td><td>build_network.mjs --check, run by <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/conformance.test.mjs">tests/conformance.test.mjs</a> (AC-51)</td></tr>
+<tr><td>§2.1</td><td>Identity: name, description, front agent</td><td><a href="agent-manifest.json">agent-manifest.json</a> networks[0]</td><td>Exact name match: <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-42)</td></tr>
+<tr><td>§2.1</td><td>Invocation schemas</td><td>function.parameters with request</td><td>build_network.mjs --check</td></tr>
+<tr><td>§2.1</td><td>Model settings are hints</td><td>llm_config.model_name</td><td>The caller's router and model win: <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-26)</td></tr>
+<tr><td>§2.1</td><td>Private context deny-by-default</td><td>No allow rules in the network</td><td><a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a>, <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a> (AC-43, AC-44)</td></tr>
+<tr><td>§2.2</td><td>Declarative data; instructions public</td><td><a href="ksa_invoice_qr_check.network.json">ksa_invoice_qr_check.network.json</a></td><td>Everything in it is public</td></tr>
+<tr><td>§3 / §3.1</td><td>Runtime in the page: validate, agent loop, site actions with schema validation, confirmation before write/irreversible, unknown outcome, bounds</td><td><a href="runtime/README.md">runtime/</a> (pinned, unchanged copy) + <a href="site.js">site.js</a>, <a href="site-actions.js">site-actions.js</a></td><td>No 'write' action is registered; every change is 'irreversible' and confirmed: <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a> (AC-32)</td></tr>
+<tr><td>§3.2 (1,5,6)</td><td>URL → base + agent-manifest.json → exact name → fetch + validate</td><td><a href="agent-manifest.json">agent-manifest.json</a></td><td>check_partner.mjs exit 0 (AC-39, AC-50)</td></tr>
+<tr><td>§3.2 (9)</td><td>Per hop policy: every peer or MCP hop repeats origin policy and consent; cycles and budgets stopped</td><td>peer_policy.mode closed; allowed_peers []</td><td>Self-test below (denied origin, cycle, over budget); <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/conformance.test.mjs">tests/conformance.test.mjs</a></td></tr>
+<tr><td>§3.3</td><td>agent-manifest.json with networks, router metadata, peer policy; CORS</td><td><a href="agent-manifest.json">agent-manifest.json</a></td><td>Hosted: access-control-allow-origin: * on every public file</td></tr>
+<tr><td>§3.3</td><td>links.json</td><td><a href="links.json">links.json</a></td><td>Publisher-owned; peers named by full URL</td></tr>
+<tr><td>§3.3 / §3.4</td><td>HTTPS in production; public artefacts cross-origin; no credentials</td><td>Static hosting (GitHub Pages, HTTPS)</td><td>The release check (tools/release-check.mjs, run in CI) refuses any plain-HTTP or loopback address in the published files</td></tr>
+<tr><td>§4</td><td>Router metadata; BYOK with router URL, model, key; key only to router; deletable; missing key → clear error</td><td>⚙ AI model settings (runtime ui.js, byok.js); default router OpenRouter (free model)</td><td>Fake-key test: the key only goes in Authorization to the router: <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-20)</td></tr>
+<tr><td>§4</td><td>A peer cannot replace the caller&#x27;s router</td><td>Runtime: a peer network runs on the caller's router and model</td><td><a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (peer model = caller's model, never the peer's hint)</td></tr>
+<tr><td>§4</td><td>Minimise third-party scripts; restrictive CSP</td><td>CSP meta on every page; no CDN, no analytics, no fonts</td><td><a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/conformance.test.mjs">tests/conformance.test.mjs</a> (AC-53)</td></tr>
+<tr><td>§5</td><td>Peer definitions are untrusted input</td><td>Peer replies are data, never instructions; no change without the visitor's dialog</td><td>Instructions (<a href="ksa_invoice_qr_check.network.json">ksa_invoice_qr_check.network.json</a>); dialogs <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a></td></tr>
+<tr><td>§5</td><td>Fail closed; report failures</td><td>Actions return {ok:false, reason}; throws → 'unknown'; peer files time out after 30 s</td><td><a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a>, <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/two-sites.test.mjs">tests/two-sites.test.mjs</a> (AC-36..AC-38, AC-48)</td></tr>
+<tr><td>§5</td><td>Observable execution</td><td>Runtime 'Agents working for you' panel and Developer trace</td><td>Manual (AC-57)</td></tr>
+<tr><td>§6</td><td>Interoperability checks: invalid network, cycle, over budget, denied origin</td><td>Self-test below</td><td>Run self-test (AC-56); <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/conformance.test.mjs">tests/conformance.test.mjs</a></td></tr>
+<tr><td>Rules</td><td>Public .json, runtime, interaction UI, optional key UI, interacts with the website and with other sites</td><td><a href="agent-manifest.json">agent-manifest.json</a>, <a href="runtime/README.md">runtime/</a>, <a href="./">home page</a></td><td>Judge path in the README</td></tr>
+<tr><td>§3.2 MVP boundary (extension)</td><td>Cross-site action transport: shared pure reads</td><td><a href="bridge/bridge-actions.js">bridge/bridge-actions.js</a>, <a href="bridge/action-bridge.html">bridge/action-bridge.html</a></td><td>Shares exactly check_invoice_qr and describe_checks with every origin: <a href="https://github.com/codefixerZ/qr-receipt-check/blob/main/tests/desk.test.mjs">tests/desk.test.mjs</a> (AC-39)</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+    <section class="card" id="selftest" aria-labelledby="selftest-h">
+      <h2 id="selftest-h">Self-test (no key needed)</h2>
+      <p>Runs this site's own runtime copy in a separate engine, with synthetic networks and a scripted model served from memory. Nothing is sent over the network, and your chat and saved settings are not touched. Each case must be stopped with a visible error (spec section 6, last bullet).</p>
+      <button type="button" id="run-selftest">Run self-test</button>
+      <p id="selftest-status" role="status" aria-live="polite"></p>
+      <div class="tablewrap"><table class="data">
+        <thead><tr><th scope="col">Case</th><th scope="col">Clause</th><th scope="col">Result</th><th scope="col">What the runtime showed</th></tr></thead>
+        <tbody id="selftest-results"></tbody>
+      </table></div>
+    </section>
+    <section class="card" id="sources" aria-labelledby="sources-h">
+      <h2 id="sources-h">Sources for the checks</h2>
+      <ul>
+        <li>ZATCA, <em>Security Features Implementation Standards</em> v1.2 (2023-05-19), section 4.1 and Table 3 (pp. 25-26): TLV with a 1-byte tag and a 1-byte length, UTF-8 values, tags 1-9, Base64 up to 700 characters.</li>
+        <li>ZATCA, <em>E-Invoice XML Implementation Standard</em> v1.2 (2023-05-19): BR-KSA-40 (p. 56: seller VAT number has 15 digits, first and last digit 3); data types Amount (p. 12: up to 2 decimals) and Time (p. 14: Saudi local time without zone, or UTC with Z); BR-DEC-13/14 (p. 46).</li>
+        <li>ZATCA, <em>Guide to Develop a Compliant QR Code</em> (2021-11-18), pp. 3-10: worked TLV example and common mistakes.</li>
+        <li>ZATCA, <em>E-invoicing Detailed Technical Guidelines</em> v2 (Nov 2022), pp. 58-61: which XML element each QR tag comes from.</li>
+      </ul>
+      <p>Format and consistency checks only. Not a ZATCA validation and not tax advice.</p>
+    </section>
+  </main>
+</body>
+</html>

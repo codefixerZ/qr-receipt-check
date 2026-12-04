@@ -1,0 +1,80 @@
+{
+  "brand": "QR Receipt Check",
+  "networks": [
+    {
+      "name": "ksa_invoice_qr_check",
+      "front_man": "qr_check_assistant",
+      "hocon": "./ksa_invoice_qr_check.network.json",
+      "description": "Ask what a Saudi e-invoice QR check means, or paste a QR text to have it checked. Format and consistency checks only; not tax advice.",
+      "tags": [
+        "agentified-website",
+        "e-invoicing",
+        "saudi-arabia"
+      ],
+      "sample_queries": [
+        "Check this receipt QR: AR9EZXNlcnQgTGFyayBGdWVsIFN0YXRpb24gKGRlbW8pAg8zMTExMTExMTExMDAwMDMDFDIwMjYtMTEtMjBUMDg6MTU6MDBaBAYxMTUuMDAFBTE1LjAw",
+        "What does warning C08 mean, and when is it normal?",
+        "Why would a VAT number fail check C05?",
+        "Which result did I just get on this page, and what failed?",
+        "Is the VAT on this receipt deductible for my company?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://openrouter.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls no other sites. Shares two pure reads (check_invoice_qr, describe_checks) with every origin through its bridge."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "ksa_invoice_qr_check",
+    "front_man": "qr_check_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0f5c4c"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "ksa_invoice_qr_check",
+        "front_man": "qr_check_assistant",
+        "aliases": [
+          "ksa_invoice_qr_check",
+          "qr_check_assistant"
+        ],
+        "url": "ksa_invoice_qr_check"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "check_invoice_qr",
+      "describe_checks",
+      "get_page_results"
+    ]
+  }
+}

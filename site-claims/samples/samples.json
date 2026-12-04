@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "claim_date": "2026-11-30",
+  "claim_date_note": "The sample claim is dated 30 Nov 2026. Policy ages (P3) are measured on the claim date, so this scenario gives the same answer whenever it is opened.",
+  "receipts": [
+    {
+      "file": "receipt-1-fuel.png",
+      "label": "receipt-1-fuel.png",
+      "claimed": "115.00",
+      "category": "fuel",
+      "expect": "Pass",
+      "note": ""
+    },
+    {
+      "file": "receipt-2-cafe.png",
+      "label": "receipt-2-cafe.png",
+      "claimed": "64.00",
+      "category": "meals",
+      "expect": "Fail",
+      "note": "Claimed 64.00 but the QR says 46.00 (C11). Fix the claimed amount to 46.00 and it passes."
+    },
+    {
+      "file": "receipt-3-lunch.png",
+      "label": "receipt-3-lunch.png",
+      "claimed": "100.00",
+      "category": "meals",
+      "expect": "Warning",
+      "note": "VAT is not 15/115 of the total (C08 warning)."
+    },
+    {
+      "file": "receipt-4-cafe-again.png",
+      "label": "receipt-4-cafe-again.png",
+      "claimed": "46.00",
+      "category": "meals",
+      "expect": "Fail",
+      "note": "Same QR as receipt 2 (C12)."
+    },
+    {
+      "file": "receipt-5-dinner.png",
+      "label": "receipt-5-dinner.png",
+      "claimed": "230.00",
+      "category": "meals",
+      "expect": "Pass",
+      "note": "A personal meal in the demo script: exclude it."
+    },
+    {
+      "file": "receipt-6-smudged.png",
+      "label": "receipt-6-smudged.png",
+      "claimed": "57.50",
+      "category": "office_supplies",
+      "expect": "Unreadable",
+      "note": "The QR is smudged off: no QR code found."
+    }
+  ]
+}

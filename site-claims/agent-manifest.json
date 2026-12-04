@@ -1,0 +1,85 @@
+{
+  "brand": "Claim Desk",
+  "networks": [
+    {
+      "name": "claim_desk",
+      "front_man": "claim_desk_assistant",
+      "hocon": "./claim_desk.network.json",
+      "description": "Ask which receipts can go into this claim and why, or have the assistant exclude, recategorise or finalise; you confirm each change.",
+      "tags": [
+        "agentified-website",
+        "e-invoicing",
+        "saudi-arabia"
+      ],
+      "sample_queries": [
+        "Which receipts can't go into this claim, and why?",
+        "Which policy rule does receipt 5 break?",
+        "Ask the QR checker what warning C08 on receipt 3 means.",
+        "Exclude receipt 5, it's a personal meal.",
+        "Is the input VAT on these receipts deductible for us?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://openrouter.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://codefixerz.github.io"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only QR Receipt Check (the origin in allowed_peers), after the visitor agrees on a card."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "claim_desk",
+    "front_man": "claim_desk_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d4f91"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "claim_desk",
+        "front_man": "claim_desk_assistant",
+        "aliases": [
+          "claim_desk",
+          "claim_desk_assistant"
+        ],
+        "url": "claim_desk"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "list_receipts",
+      "get_receipt",
+      "get_expense_policy",
+      "set_category",
+      "exclude_receipt",
+      "finalize_claim"
+    ]
+  }
+}
