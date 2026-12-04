@@ -294,3 +294,17 @@ body > dialog button { margin-right: 8px; }
   #agent-app .ns-hint.warn { color: var(--warn); }
   #agent-app .ns-hint { color: var(--muted); }
 }
+
+/* R3-01: in dark mode, runtime parts that keep a hard-coded light background (agent cards,
+   Developer graph boxes, chat widgets, log rows, modal) get dark text and borders, so their
+   subtitles and outlines keep >= 4.5:1 text and >= 3:1 graphics contrast. CSS only. */
+@media (prefers-color-scheme: dark) {
+  #agent-app :is(.ns-anode, .ns-mact, .ns-linker, .ns-widget, .ns-w-choice, .ns-tbox, .ns-row, .ns-node.origin),
+  .ns-modal-card {
+    --ns-fg: #1F2328; --ns-muted: #57606A; --ns-border: #6E7781; color: #1F2328;
+  }
+  #agent-app .ns-tbox.leaf { background: #F4F5F4; }
+  #agent-app .ns-node { border-color: var(--muted); }
+  /* Outlines drawn in --ns-primary (dark brand) sit on the dark panel: use the light brand. */
+  #agent-app :is(.ns-tbox.root, .ns-tbox.active, .ns-anode.active, .ns-anode:hover) { border-color: var(--brand); }
+}

@@ -262,7 +262,8 @@ function render() {
           setTimeout(() => {
             const res = page.setClaimed(r.id, value);
             if (res.ok) {
-              if (amountError === r.id) say("");
+              // A valid edit on any row clears a stale "not an amount" message.
+              if (amountError !== null) say("");
               amountError = null;
               return;
             }
@@ -287,16 +288,23 @@ function render() {
     if (r.excluded) {
       actions = el("div", {},
         el("div", { class: "small excluded-reason", dir: "auto", title: revealHidden(r.excludeReason), text: `Excluded: ${revealHidden(r.excludeReason)}` }),
-        locked ? null : el("button", { type: "button", class: "link-button", id: `include-${r.id}`, onclick: () => page.include(r.id), text: "Put back" }));
+        locked ? null : el("button", { type: "button", class: "link-button", id: `include-${r.id}`, "aria-label": `Put back receipt ${r.id}`, onclick: () => page.include(r.id), text: "Put back" }));
     } else if (excludingId === r.id) {
       actions = el("div", { class: "exclude-form" },
         el("label", { for: `reason-${r.id}`, text: "Reason (goes in the CSV)" }),
-        el("input", { id: `reason-${r.id}`, type: "text", maxlength: 200 }),
+        el("input", {
+          id: `reason-${r.id}`, type: "text", maxlength: 200,
+          // Enter excludes, Escape keeps the receipt.
+          onkeydown: (e) => {
+            if (e.key === "Enter") { e.preventDefault(); excludeFromPage(r.id); }
+            if (e.key === "Escape") { e.preventDefault(); excludingId = null; lastFocusId = `exclude-${r.id}`; render(); }
+          },
+        }),
         el("div", { class: "row" },
           el("button", { type: "button", id: `exclude-confirm-${r.id}`, onclick: () => excludeFromPage(r.id), text: "Exclude receipt" }),
           el("button", { type: "button", class: "secondary", id: `exclude-cancel-${r.id}`, onclick: () => { excludingId = null; lastFocusId = `exclude-${r.id}`; render(); }, text: "Keep it" })));
     } else if (!locked) {
-      actions = el("button", { type: "button", class: "link-button", id: `exclude-${r.id}`, onclick: () => { excludingId = r.id; lastFocusId = `reason-${r.id}`; render(); }, text: "⋯ Exclude" });
+      actions = el("button", { type: "button", class: "link-button", id: `exclude-${r.id}`, "aria-label": `Exclude receipt ${r.id}`, onclick: () => { excludingId = r.id; lastFocusId = `reason-${r.id}`; render(); }, text: "⋯ Exclude" });
     }
     const tr = el("tr", { id: `row-${r.id}`, class: r.excluded ? "excluded" : "" },
       el("td", { class: "c-num", text: r.id }),
