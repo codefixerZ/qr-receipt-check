@@ -32,6 +32,9 @@ function swap(file, fn) {
 const replaceOrigins = (text) => others.reduce((t, o) => t.split(o).join(to.checkerOrigin), text);
 
 swap("site-claims/claim_desk.hocon", replaceOrigins);
+// The checker's one-line pairing cue links to Claim Desk of the same target.
+const otherClaims = Object.values(TARGETS).map((t) => t.claimsOrigin).filter((o) => o !== to.claimsOrigin);
+swap("site-checker/index.html", (text) => otherClaims.reduce((t, o) => t.split(`${o}/`).join(`${to.claimsOrigin}/`), text));
 swap("site-claims/index.html", replaceOrigins);
 swap("site-claims/agent-manifest.json", (t) => {
   const m = JSON.parse(t);

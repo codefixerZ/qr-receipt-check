@@ -10,7 +10,7 @@ import { loadSamplePage, APP, CHECKER, CLAIMS } from "./helpers/two-sites.mjs";
 import { demoTurn } from "./helpers/demo-turn.mjs";
 import { NOW } from "../shared/fixtures.mjs";
 
-const { RelayModel, RELAY_TRACE_FIELDS, splitRequest } = await import(path.join(APP, "site-claims/js/relay-model.js"));
+const { RelayModel, RELAY_TRACE_FIELDS, splitRequest, withoutDemoNote } = await import(path.join(APP, "site-claims/js/relay-model.js"));
 const { notesFor, checkRange, verdictSentence } = await import(path.join(APP, "site-claims/js/receipt-focus.js"));
 const { TAB_SLOTS, PROFILE_STORE, DEMO_FLAG, useDemoInThisTab, leaveDemoInThisTab, demoOverrideActive, savedSetupName } = await import(path.join(APP, "site-claims/js/model-mode.js"));
 const { canPlay, DemoPlayer, PLAY_REFUSED } = await import(path.join(APP, "site-claims/js/demo-player.js"));
@@ -52,12 +52,16 @@ test("relay: the C08 question draws both lanes, the gate and the answer from the
   const peer = model.steps[3];
   assert.equal(peer.title, "qr_check_assistant");
   assert.equal(peer.cross, "out");
-  assert.match(peer.text, new RegExp(`Loaded by URL from ${PEER_HOST.replace(/[.]/g, "\\.")}`));
+  assert.equal(peer.origin, PEER_HOST, "the peer step sits in the other site's lane");
+  assert.match(peer.text, /^Loaded by URL/);
   assert.deepEqual(peer.calls.map((c) => [c.name, c.result]), [["check_invoice_qr", "verdict Warning"]]);
   const answer = model.steps[4];
   assert.equal(answer.back, true);
   assert.deepEqual(answer.cites, ["C08"]);
-  assert.equal(answer.text, run.result.text);
+  // The relay drops the script's closing "(Demo: …)" note: the SCRIPTED tag says it once.
+  assert.match(run.result.text, /\(Demo: the wording is scripted/);
+  assert.equal(answer.text, withoutDemoNote(run.result.text));
+  assert.doesNotMatch(answer.text, /\(Demo:/);
   assert.equal(model.consent.state, "allowed");
   assert.equal(model.consent.peerOrigin, PEER_HOST);
   assert.match(model.consent.crosses[0], /^Receipt 3 QR text \(\d+ bytes\)$/);
@@ -206,7 +210,7 @@ test("Play refuses to run without the browser consent hook, and sends only the s
     const first = decide({ role: "caller", user: q, results: [] });
     assert.ok(first.tool, `${q} → ${JSON.stringify(first)}`);
   }
-  assert.match(decide({ role: "caller", user: "Tell me a joke", results: [] }).text, /scripted answers for 4 questions/);
+  assert.match(decide({ role: "caller", user: "Tell me a joke", results: [] }).text, /scripted answers for 5 questions/);
 });
 
 test("consent and dialogs accept only the visitor's own click (isTrusted), or a forwarded one", () => {
@@ -267,4 +271,32 @@ test("splitRequest: the gate counts the exact bytes that cross", () => {
   assert.equal(parts.question, "Explain warning C08 for this QR");
   assert.equal(parts.bytes, new TextEncoder().encode(`Explain warning C08 for this QR: ${qr}`).length);
   assert.deepEqual(splitRequest("What is C08?"), { qr: "", qrBytes: 0, question: "What is C08?", bytes: 12 });
+});
+
+test("clean finale: 'Remove what can't go in' proposes one exclusion per unfixable receipt, each in its own dialog", async () => {
+  const { run, model, page } = await relayTurn("Remove the receipts that can't go in.", { confirm: true });
+  const reviews = model.steps.filter((s) => s.kind === "review");
+  assert.deepEqual(reviews.map((s) => s.state), ["confirmed", "confirmed"]);
+  assert.deepEqual(model.steps.find((s) => s.kind === "agent").calls.map((c) => [c.name, c.receipt]), [["list_receipts", null], ["exclude_receipt", 4], ["exclude_receipt", 6]]);
+  assert.deepEqual(page.receipts.filter((r) => r.excluded).map((r) => [r.id, r.excludeReason]), [[4, "duplicate of receipt 2 (C12)"], [6, "no readable QR code (C01); retake the photo"]]);
+  assert.match(run.result.text, /Receipt 2: claimed 64\.00 but the QR says 46\.00 \(C11\)\. Fix the claimed amount on the page/);
+  // Fixing receipt 2 on the page leaves nothing flagged; then the scripted finalise ends clean.
+  assert.equal(page.setClaimed(2, "46.00").ok, true);
+  assert.equal(page.totals().problems_included, 0);
+  const fin = await demoTurn("Finalise the claim.", { confirm: true });
+  assert.match(fin.result.text, /^Claim CLM-\d{8}-[0-9A-F]{4} is final: 4 receipts, 491\.00 SAR included/);
+  // Kept by the visitor: nothing changes.
+  const kept = await relayTurn("Remove the receipts that can't go in.", { confirm: false });
+  assert.equal(kept.page.receipts.filter((r) => r.excluded).length, 0);
+  assert.match(kept.run.result.text, /Receipt 4: you kept it\.\n- Receipt 6: you kept it\./);
+});
+
+test("light theme is declared on every page, and no dark rules or the old '.x' chip class remain", () => {
+  for (const page of ["site-claims/index.html", "site-checker/index.html", "site-claims/conformance.html", "site-checker/conformance.html"]) {
+    assert.match(readFileSync(path.join(APP, page), "utf8"), /<meta name="color-scheme" content="light">/, page);
+  }
+  const css = readFileSync(path.join(APP, "shared/site.css"), "utf8");
+  assert.doesNotMatch(css, /prefers-color-scheme/);
+  assert.doesNotMatch(css, /(^|[\s,}])\.x[\s.:{,]/m, "a bare .x rule would also match the ledger's struck-through amount (span.a.x)");
+  assert.match(css, /@container focus \(min-width: 600px\)/);
 });

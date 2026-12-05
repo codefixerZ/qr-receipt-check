@@ -32,7 +32,7 @@ export const mount = new AssistantMount({
   focusAfterDecision: () => {
     const active = document.activeElement;
     if (active && active !== document.body) return;
-    const target = document.querySelector("#relay .consent .gate-title") || $("relay-h");
+    const target = document.querySelector("#relay .consent summary") || document.querySelector("#relay .consent .gate-title") || $("relay-h");
     target.tabIndex = -1;
     target.focus({ preventScroll: true });
   },
@@ -131,7 +131,8 @@ function renderModelLine(engine, mode) {
     line.append(el("button", { type: "button", class: "link-button", onclick: () => $("mode-mine").click(), text: "Use your own model" }));
   } else {
     const model = engine.modelOverride || engine.top?.network?.config?.llm_config?.model_name || "your model";
-    line.append(` Model: ${model} via ${hostOf(engine.top?.llm?.baseUrl) || "your provider"} · `);
+    line.append(` Model: ${model} via ${hostOf(engine.top?.llm?.baseUrl) || "your provider"} · `,
+      el("button", { type: "button", class: "link-button", onclick: () => { $("assistant").scrollIntoView?.({ block: "start", behavior: "smooth" }); setTimeout(() => document.querySelector("#ns-input")?.focus({ preventScroll: true }), 300); }, text: "Ask anything in the chat ↓" }), " · ");
     line.append(el("button", { type: "button", class: "link-button", onclick: () => $("mode-demo").click(), text: "Use the demo" }));
   }
   line.append(" · ", el("button", {
@@ -165,7 +166,7 @@ function setUpChips(player, engine) {
     for (const [step, button] of buttons) {
       button.className = `chip${next?.id === step.id ? " next" : ""}${player.done.has(step.id) ? " done" : ""}`;
       // A final claim takes no more changes: the exclude and finalise questions are off.
-      button.disabled = !engine || running || (!!DeskPage.page.final && ["exclude", "finalise"].includes(step.id));
+      button.disabled = !engine || running || (!!DeskPage.page.final && ["remove", "exclude", "finalise"].includes(step.id));
     }
   };
   draw();
@@ -203,6 +204,19 @@ if (typeof window !== "undefined") {
       ownHost: location.host,
       peerName: (host) => (host === hostOf(peerUrl) ? "QR Receipt Check" : host),
       stays: () => stays(engine),
+      staysShort: () => {
+        const n = Math.max(0, DeskPage.page.receipts.length - 1);
+        return `name, ID, ${engine.mockLLM ? "no key" : "key"}, ${n} receipt${n === 1 ? "" : "s"}`;
+      },
+      onReadAnswer: () => {
+        const answers = document.querySelectorAll("#ns-msgs .ns-msg.bot:not(.ns-turn-status)");
+        const last = answers[answers.length - 1];
+        (last || $("assistant")).scrollIntoView?.({ block: "center", behavior: "smooth" });
+        if (last) {
+          last.tabIndex = -1;
+          last.focus({ preventScroll: true });
+        }
+      },
       receiptForQr: (qr) => DeskPage.page.receipts.find((r) => r.payload === qr)?.id ?? null,
       answerConsent: (decision, event) => mount.answerConsent(decision, event),
       onRefused: (text) => DeskUI.say(text),
@@ -210,10 +224,14 @@ if (typeof window !== "undefined") {
       onChange: (model) => {
         DeskUI.mock = mode.demo || model.mock;
         const note = model.receiptId !== null ? model.peerNotes.get(model.receiptId) : null;
-        const sig = `${model.status}|${model.consent?.state || ""}|${model.receiptId}|${note?.state || ""}|${note?.text?.length || 0}`;
+        // Item 6: while the gate or a dialog waits about receipt N, the centre shows receipt N
+        // and its row is outlined amber.
+        const waiting = model.consent?.state === "pending" || model.steps.some((s) => s.kind === "review" && s.state === "pending");
+        DeskUI.pendingId = waiting ? model.receiptId : null;
+        const sig = `${model.status}|${model.consent?.state || ""}|${model.receiptId}|${note?.state || ""}|${note?.text?.length || 0}|${DeskUI.pendingId}`;
         if (sig !== lastSig) {
           lastSig = sig;
-          if (model.consent?.state === "pending" && model.receiptId !== null) DeskUI.select(model.receiptId);
+          if (DeskUI.pendingId !== null && DeskPage.page.receipts.some((r) => r.id === DeskUI.pendingId)) DeskUI.select(DeskUI.pendingId);
           else DeskUI.render();
         }
         if (lastStatus === "running" && model.status === "done" && model.receiptId !== null && DeskPage.page.receipts.some((r) => r.id === model.receiptId)) {

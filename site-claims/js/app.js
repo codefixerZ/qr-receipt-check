@@ -34,6 +34,8 @@ let shownTotal = null;
 export const DeskUI = {
   peerNoteFor: () => null,
   mock: false,
+  // The receipt a waiting gate or dialog is about: its row gets the amber outline (item 6).
+  pendingId: null,
   render: () => render(),
   select: (id) => select(id),
   ring: (id) => ring(id),
@@ -132,6 +134,20 @@ function rememberSamples(on) {
     // Storage can be off; the visitor then loads the samples again.
   }
 }
+// The visitor chose their own claim in this tab ("Use my own receipts", New claim, own photos):
+// then the sample pack is not pre-loaded again on reload.
+const OWN_FLAG = "claimDesk.ownClaim";
+function chooseOwnClaim(on) {
+  try {
+    if (on) sessionStorage.setItem(OWN_FLAG, "1");
+    else sessionStorage.removeItem(OWN_FLAG);
+  } catch {
+    // Storage can be off; then the samples simply load on the next visit.
+  }
+}
+function ownClaimChosen() {
+  try { return sessionStorage.getItem(OWN_FLAG) === "1"; } catch { return false; }
+}
 function samplesLoaded() {
   try { return sessionStorage.getItem(SAMPLE_FLAG) === "1"; } catch { return false; }
 }
@@ -174,6 +190,7 @@ async function loadSamples({ confirm = true } = {}) {
     return false;
   }
   say("Loading sample receipts…");
+  chooseOwnClaim(false);
   rememberSamples(true);
   try {
     const base = new URL("../samples/", import.meta.url);
@@ -255,7 +272,7 @@ function render() {
     const summary = state.receipts[i];
     const src = thumbs.get(r.id);
     const peer = DeskUI.peerNoteFor(r.id);
-    const li = el("li", { class: `rrow${r.id === selectedId ? " sel" : ""}${r.excluded ? " excluded" : ""}${peer?.state === "pending" ? " gate" : ""}`, id: `row-${r.id}` },
+    const li = el("li", { class: `rrow${r.id === selectedId ? " sel" : ""}${r.excluded ? " excluded" : ""}${DeskUI.pendingId === r.id ? " gate" : ""}`, id: `row-${r.id}` },
       el("button", {
         type: "button", class: "rsel", "aria-current": r.id === selectedId ? "true" : null,
         "aria-label": `Receipt ${r.id}: ${revealHidden(row.fields.seller_name ?? "no QR data")}, ${r.excluded ? "excluded" : row.verdict}, claimed ${r.claimed || "no amount"} SAR`,
@@ -267,7 +284,8 @@ function render() {
       },
       src ? el("img", { class: `thumb${row.verdict === "Unreadable" ? " blur" : ""}`, src, alt: "", width: 30, height: 40 }) : el("span", { class: "thumb thumb-empty", "aria-hidden": "true" }),
       el("span", { class: "rt" },
-        el("bdi", { class: "s", text: revealHidden(row.fields.seller_name ?? "No QR found") }),
+        // The fictional samples all end in "(demo)"; the claim header says so once (chip), the paper keeps it.
+        el("bdi", { class: "s", title: revealHidden(row.fields.seller_name ?? ""), text: revealHidden(row.fields.seller_name ?? "No QR found").replace(/\s*\(demo\)\s*$/i, "") }),
         el("span", { class: "f", dir: "auto", text: findingLine(r, row, summary) })),
       el("span", { class: "ramt" },
         el("span", { class: `a${r.excluded ? " x" : ""}`, text: r.claimed || "—" }),
@@ -351,17 +369,20 @@ function renderFocus(state, rows, locked) {
 }
 
 function renderSummary(rows) {
+  // The tally counts the receipts in the claim; excluded ones are counted apart (grey).
   const counts = Object.fromEntries(VERDICTS.map((v) => [v, 0]));
-  for (const row of rows) counts[row.verdict] += 1;
-  const total = rows.length || 1;
+  let excluded = 0;
+  rows.forEach((row, i) => { if (page.receipts[i].excluded) excluded += 1; else counts[row.verdict] += 1; });
+  const total = (rows.length - excluded) || 1;
   const box = $("summary-counts");
   clear(box);
   for (const v of VERDICTS) {
     box.append(el("span", { class: `count c-${v.toLowerCase()}` }, el("i", { class: "dot", "aria-hidden": "true" }), `${v} `, el("b", { text: String(counts[v]) })));
   }
+  if (excluded) box.append(el("span", { class: "count c-excluded" }, `Excluded `, el("b", { text: String(excluded) })));
   const tally = $("tally");
   clear(tally);
-  tally.setAttribute("aria-label", VERDICTS.map((v) => `${counts[v]} ${v.toLowerCase()}`).join(", "));
+  tally.setAttribute("aria-label", `${VERDICTS.map((v) => `${counts[v]} ${v.toLowerCase()}`).join(", ")}${excluded ? `; ${excluded} excluded` : ""}`);
   for (const v of VERDICTS) {
     if (counts[v]) tally.append(el("span", { class: `seg seg-${v.toLowerCase()}`, style: `flex:${counts[v] / total}` }));
   }
@@ -371,11 +392,22 @@ function renderSummary(rows) {
   const amount = el("b", { class: "num", text: t.included_total_sar });
   append(totals, amount,
     el("span", { text: ` SAR included · ${t.excluded} excluded` }),
-    t.problems_included ? el("span", { class: "problems", text: `${t.problems_included} with problems still included` }) : null,
+    problemsLine(rows, t),
     el("span", { class: "claim-date", text: `Claim date ${claimDateText()}` }));
   countUp(amount, shownTotal, t.includedHalalas);
   shownTotal = t.includedHalalas;
   $("finalize").disabled = !rows.length;
+}
+
+/**
+ * Problems still in the claim: red while it can change, amber once final (UI-REVIEW-SPLUS-R1
+ * item 4 fallback): the claim went to the bookkeeper with these flagged.
+ */
+function problemsLine(rows, t) {
+  if (!t.problems_included) return null;
+  if (!page.final) return el("span", { class: "problems", text: `${t.problems_included} with problems still included` });
+  const ids = page.receipts.filter((r, i) => !r.excluded && ["Fail", "Unreadable"].includes(rows[i].verdict)).map((r) => r.id);
+  return el("span", { class: "flagged", text: `Finalised with ${plural(ids.length, "flagged receipt")} (${ids.join(", ")}) for the bookkeeper` });
 }
 
 /** §3.4: the total counts up over 250 ms when it changes. */
@@ -395,7 +427,7 @@ function countUp(node, from, to) {
 /** R2-04: the date policy ages are measured on. */
 function claimDateText() {
   const opts = { day: "numeric", month: "short", year: "numeric" };
-  if (page.claimDate !== null) return `${new Date(page.claimDate).toLocaleDateString("en-GB", { ...opts, timeZone: "UTC" })} (sample claim)`;
+  if (page.claimDate !== null) return `${new Date(page.claimDate).toLocaleDateString("en-GB", { ...opts, timeZone: "UTC" })} · fictional sample receipts`;
   return `${new Date(page.referenceTime()).toLocaleDateString("en-GB", opts)} (today)`;
 }
 
@@ -460,12 +492,28 @@ function start() {
   page.partnerPage = $("checker-link").href;
   page.onChange(render);
   PolicyStore.load().then(() => render());
-  $("load-samples").addEventListener("click", () => loadSamples());
+  $("load-samples").addEventListener("click", () => { chooseOwnClaim(false); loadSamples(); });
+  $("use-own").addEventListener("click", async () => {
+    // The sample pack goes without a question; your own receipts or a final claim are confirmed first.
+    if ((DeskUI.hasOwnReceipts() || page.final) && !(await confirmDiscard())) {
+      say("Kept the current claim.");
+      return;
+    }
+    chooseOwnClaim(true);
+    rememberSamples(false);
+    forgetThumbs();
+    selectedId = null;
+    page.reset({ discardFinal: true });
+    say("Your own claim: add receipt photos with + Photos, or drop them on this panel. They are read in this tab and never uploaded.");
+    $("claim").scrollIntoView?.({ block: "start", behavior: reduceMotion() ? "auto" : "smooth" });
+    setTimeout(() => $("add-photos").focus({ preventScroll: true }), 0);
+  });
   $("new-claim").addEventListener("click", async () => {
     if (!(await confirmDiscard())) {
       say("Kept the current claim.");
       return;
     }
+    chooseOwnClaim(true);
     rememberSamples(false);
     forgetThumbs();
     page.reset({ discardFinal: true });
@@ -473,6 +521,7 @@ function start() {
   });
   $("finalize").addEventListener("click", finalizeFromButton);
   $("files").addEventListener("change", (e) => {
+    chooseOwnClaim(true);
     rememberSamples(false);
     addFiles([...e.target.files].map((f) => ({ file: f.name, blob: f })));
     e.target.value = "";
@@ -484,6 +533,7 @@ function start() {
   card.addEventListener("drop", (e) => {
     e.preventDefault();
     card.classList.remove("over");
+    chooseOwnClaim(true);
     rememberSamples(false);
     addFiles([...(e.dataTransfer?.files || [])].map((f) => ({ file: f.name, blob: f })));
   });
@@ -491,7 +541,18 @@ function start() {
   $("claimant-name").addEventListener("input", sync);
   $("employee-id").addEventListener("input", sync);
   render();
-  if (samplesLoaded()) loadSamples({ confirm: false }).then((ok) => ok && say("Sample receipts loaded again after the page restarted (claimed-amount edits are not kept)."));
+  // Item 5: no empty first screen. The sample pack (fictional, fixed claim date, no AI) is
+  // pre-loaded with receipt 3 open, unless the visitor chose their own claim in this tab.
+  const again = samplesLoaded();
+  if (!ownClaimChosen()) {
+    loadSamples({ confirm: false }).then((ok) => {
+      if (!ok) return;
+      select(3);
+      say(again
+        ? "Sample receipts loaded again after the page restarted (claimed-amount edits are not kept)."
+        : "Six fictional sample receipts, checked by code in this tab. Press Play, or use your own receipts.");
+    });
+  }
 }
 
 start();

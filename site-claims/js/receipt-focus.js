@@ -195,13 +195,26 @@ export class ReceiptFocus {
     const list = el("ol", { class: "notes", "aria-label": `Notes on receipt ${r.id}` },
       ...notes.map((n) => el("li", { class: `note t-${n.tone}` },
         el("em", { class: `mk t-${n.tone}`, "aria-hidden": "true", text: String(n.n) }),
-        el("div", {}, el("b", { dir: "auto", text: n.title }), el("span", { class: "body", dir: "auto", text: n.body }), el("span", { class: "who", text: n.who })))));
+        el("div", {}, el("b", { dir: "auto", text: n.title }), el("span", { class: "body clamp", dir: "auto", text: n.body }), el("span", { class: "who", text: n.who })))));
     const strip = el("span", { class: "checks", role: "img", "aria-label": `Checks: ${row.checks.map((c) => `${c.id} ${c.status}`).join(", ")}` },
       ...row.checks.map((c) => el("span", { class: `s-${c.status}`, title: `${c.id} ${c.status}: ${c.message}`, text: c.id.slice(1) })));
     const bar = el("div", { class: `verdict-bar v-${row.verdict.toLowerCase()}` },
       el("span", { class: "big" }, verdictBadge(row.verdict)),
       el("span", { class: "sub", text: verdictSentence(row, r, notes) }), strip);
     this.stage.append(el("div", { class: "paper-col" }, paper), list, bar);
+    // Long notes show 4 lines and a "more" button (the peer's quote is the usual one).
+    requestAnimationFrame(() => {
+      for (const body of list.querySelectorAll(".body.clamp")) {
+        if (body.scrollHeight <= body.clientHeight + 1) continue;
+        const more = el("button", { type: "button", class: "link-button more", "aria-expanded": "false", text: "more" });
+        more.addEventListener("click", () => {
+          const open = body.classList.toggle("clamp") === false;
+          more.textContent = open ? "less" : "more";
+          more.setAttribute("aria-expanded", String(open));
+        });
+        body.after(more);
+      }
+    });
   }
 
   renderEdit(r, locked) {

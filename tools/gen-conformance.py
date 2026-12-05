@@ -14,6 +14,7 @@ def page(site, title, network, rows, csp, extra=""):
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="{csp}">
   <title>{title} · Conformance</title>
+  <meta name="color-scheme" content="light">
   <link rel="stylesheet" href="css/site.css">
   <script type="module" src="js/conformance.js"></script>
 </head>

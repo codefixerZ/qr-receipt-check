@@ -23,6 +23,7 @@ const PEER_TOOL = "qr_receipt_check_ksa_invoice_qr_check";
 export const DEMO_STEPS = Object.freeze([
   Object.freeze({ id: "c08", label: "Ask the checker about C08", question: "Ask the QR checker what warning C08 on receipt 3 means." }),
   Object.freeze({ id: "policy", label: "What can't go in?", question: "Which receipts can't go into this claim, and why?" }),
+  Object.freeze({ id: "remove", label: "Remove what can't go in", question: "Remove the receipts that can't go in." }),
   Object.freeze({ id: "exclude", label: "Exclude receipt 5", question: "Exclude receipt 5, it's a personal meal." }),
   Object.freeze({ id: "finalise", label: "Finalise", question: "Finalise the claim." }),
 ]);
@@ -89,6 +90,7 @@ export function decide(call) {
       const r = parse(call.results[0]);
       return { text: `These receipts can't go into the claim as they are:\n\n${r?.text ?? call.results[0]}${NOTE}` };
     }
+    if (/^\s*remove the receipts that can'?t go in/i.test(ask)) return removeProblems(call);
     const ex = /exclude receipt (\d+)[, ]*(?:it'?s )?(.*)/i.exec(ask);
     if (ex) {
       if (call.results.length === 0) return { tool: "website_exclude_receipt", args: { id: Number(ex[1]), reason: (ex[2] || "personal").replace(/\.$/, "").slice(0, 200) } };
@@ -114,6 +116,39 @@ export function decide(call) {
     return { text: `This demo has scripted answers for ${DEMO_QUESTIONS.length} questions:\n\n${DEMO_QUESTIONS.map((q) => `- ${q}`).join("\n")}\n\nTo ask anything else, use your own model: choose My model at the top of the page, then Connect with OpenRouter (free).` };
   }
   return { text: "This demo only knows Claim Desk's and QR Receipt Check's agents." };
+}
+
+/**
+ * "Remove the receipts that can't go in": read the claim, then propose one exclusion at a
+ * time (each opens the page's own dialog) for receipts that fail in a way the claimant can't
+ * fix on the page: a duplicate (C12) or no readable QR (C01-C03). A wrong claimed amount
+ * (C11) is fixable, so it is pointed out, not excluded.
+ */
+function removeProblems(call) {
+  const list = parse(call.results[0])?.result;
+  if (!call.results.length) return { tool: "website_list_receipts", args: {} };
+  if (!list) return { text: `I could not read the claim: ${String(call.results[0]).slice(0, 200)}` };
+  if (list.final) return { text: `This claim is already final (${list.final.reference}).` };
+  const unfixable = (r) => r.failed_checks.some((id) => ["C01", "C02", "C03", "C12"].includes(id));
+  const targets = list.receipts.filter((r) => !r.excluded && ["Fail", "Unreadable"].includes(r.verdict) && unfixable(r));
+  const done = call.results.slice(1).map((raw, i) => ({ id: targets[i]?.id, rec: parse(raw) }));
+  const next = targets[done.length];
+  if (next) {
+    const reason = next.failed_checks.includes("C12")
+      ? `duplicate of ${/^receipt /i.test(String(next.duplicate_of)) ? next.duplicate_of : `receipt ${next.duplicate_of ?? "?"}`} (C12)`
+      : "no readable QR code (C01); retake the photo";
+    return { tool: "website_exclude_receipt", args: { id: next.id, reason } };
+  }
+  const lines = [];
+  for (const d of done) {
+    if (d.rec?.result?.ok) lines.push(`- Receipt ${d.id}: excluded (${d.rec.result.reason}).`);
+    else if (d.rec?.status === "cancelled") lines.push(`- Receipt ${d.id}: you kept it.`);
+    else lines.push(`- Receipt ${d.id}: not excluded (${d.rec?.result?.reason || d.rec?.error || "unknown"}).`);
+  }
+  for (const r of list.receipts.filter((x) => !x.excluded && x.failed_checks.includes("C11") && !unfixable(x))) {
+    lines.push(`- Receipt ${r.id}: claimed ${r.claimed_sar} but the QR says ${r.qr_total_sar} (C11). Fix the claimed amount on the page; I can't change amounts.`);
+  }
+  return { text: `${lines.length ? lines.join("\n") : "Every receipt left can go in."}${NOTE}` };
 }
 
 /**

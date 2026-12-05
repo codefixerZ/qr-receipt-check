@@ -22,7 +22,7 @@ the samples is fictional.
 in your tab: the answers are worded in advance, and every place that shows the model says
 so ("Demo · scripted model, no key"). The rest is real: the runtime, the consent gate, the
 fetch of QR Receipt Check's published agent from its own origin, its `check_invoice_qr` in
-that site's bridge frame, and every check result quoted. The script only answers the four
+that site's bridge frame, and every check result quoted. The script only answers the five
 tour questions; for anything else it points you to your own model.
 
 **My model.** The site never pays for AI. You choose the model. Free options:
@@ -48,16 +48,13 @@ Open **Claim Desk** (https://claim-desk-demo.github.io/). Nothing to sign in to.
 
 | t | You do | You see |
 | --- | --- | --- |
-| 0-5 s | land | A headline naming both sites in their colours (blue = Claim Desk, green = QR Receipt Check, amber = you) and **▶ Play the 60-second demo** |
-| 5-15 s | click **Play** | Six receipts stream into the claim with verdicts found **by code**: 2 Fail, 1 Warning, 1 Unreadable. Receipt 3 opens in the middle with numbered notes |
-| 15-30 s | the demo asks "Ask the QR checker what warning C08 on receipt 3 means."; click **Allow once** at the amber gate | The relay shows what crosses (receipt 3's QR text and the question, with the byte count) and what stays (your name and ID, any key, the other 5 receipts). Nothing reaches the other site before your click. Then the other site's agent loads by URL into the green lane and runs `check_invoice_qr` |
-| 30-40 s | | The answer cites C08; receipt 3 gets note 2 from QR Receipt Check's agent; row 3 rings |
-| 40-50 s | click the chip **Exclude receipt 5** and confirm in the dialog | Dialog with this origin and the exact arguments → row 5 struck through, total updates |
-| 50-60 s | click **Finalise** (chip or button) and confirm | Stamp `CLM-…`, Download CSV |
+| 0-5 s | land | A headline naming both sites in their colours (blue = Claim Desk, green = QR Receipt Check, amber = you). The six fictional sample receipts are already in, checked **by code** (2 Fail, 1 Warning, 1 Unreadable), receipt 3 open with numbered notes |
+| 5-25 s | click **▶ Play the 60-second demo**; it asks "Ask the QR checker what warning C08 on receipt 3 means."; click **Allow once** at the amber gate | The relay shows what crosses (receipt 3's QR text and the question, with the byte count) and what stays (your name and ID, any key, the other 5 receipts). Nothing reaches the other site before your click. The other site's agent loads by URL into the green lane and runs `check_invoice_qr`; the answer cites C08; receipt 3 gets note 2 from QR Receipt Check's agent |
+| 25-45 s | chips **What can't go in?**, then **Remove what can't go in** (confirm two dialogs) | The policy agent lists the problems; the assistant proposes excluding receipt 4 (duplicate of 2) and receipt 6 (no readable QR), each in the page's own dialog, with the receipt shown in the middle; it tells you receipt 2's claimed amount is wrong (64.00 vs QR 46.00): type 46.00 in the receipt view and C11 turns Pass |
+| 45-60 s | **Exclude receipt 5** (confirm), then **Finalise** (confirm) | Stamp `CLM-…`, 0 problems if you fixed receipt 2 (else an amber "finalised with 1 flagged receipt" line), Download CSV |
 
 Also try: **Decline** at the gate (the green lane stays "Not contacted" and the other site
-receives nothing); change receipt 2's claimed amount to 46.00 in the receipt view (C11 turns
-Pass); **What can't go in?** (the policy reviewer agent, no other site);
+receives nothing); **Use my own receipts** (clears the samples; add photos);
 **View raw trace** (the runtime's own Developer trace); `/conformance.html` → **Run
 self-test**; QR Receipt Check → **Check an example**.
 
@@ -145,7 +142,9 @@ before anything is sent.
 - The checks read only the QR. Nothing is sent to ZATCA or verified against it. Phase 2 signatures are not checked (ZATCA's documents disagree on what tag 6 holds and what tag 7 signs). Duplicates are detected within one claim only.
 - The fixtures are synthetic. Real thermal receipts photographed by phone are untested. The QR must be at least about 200 px wide in the photo; otherwise paste the QR text.
 - Receipts and the finalised claim live only in the open tab. Reloading the page discards them. **Save and start** in AI settings and the Demo / My model switch reload the page; only the sample pack is reloaded after that.
-- The demo script answers only the four tour questions. The page is light-themed only.
+- The demo script answers only the five tour questions.
+- Light theme only, by design: one checked palette (every page declares `color-scheme: light`).
+- The relay's gate and the runtime's consent card both offer Allow/Decline (the relay forwards to the card), so a screen reader meets two sets of consent buttons.
 - Runtime (unchanged reference copy) limits, and what this site does about them:
   - Provider errors are shown as raw JSON (upstream issue #130). We add a plain hint under rate-limit errors.
   - The runtime's chat and settings fields have weak labels and misleading placeholders (#135). We add `aria-label`s and clearer placeholders, and list Connect with OpenRouter first.

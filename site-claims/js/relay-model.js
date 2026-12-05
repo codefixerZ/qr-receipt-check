@@ -31,6 +31,11 @@ function short(value, n = 90) {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
+/** The demo script's closing note; the relay's SCRIPTED tag already says it. */
+export function withoutDemoNote(text) {
+  return String(text || "").replace(/\s*\(Demo: the wording is scripted[^)]*\)\s*$/, "").trim();
+}
+
 function verdictIn(preview) {
   return (/"verdict":"(\w+)"/.exec(String(preview || "")) || [])[1] || "";
 }
@@ -130,7 +135,7 @@ export class RelayModel {
         this.add({ lane: "desk", kind: "error", title: "The turn failed", text: short(ev.error || "", 200) });
       } else {
         this.status = "done";
-        if (!this.answer) this.answer = String(ev.answerPreview || "");
+        if (!this.answer) this.answer = withoutDemoNote(ev.answerPreview);
         this.add({ lane: "desk", kind: "answer", title: "Answer", text: this.answer, cites: this.cites(), back: this.returned });
       }
       return true;
@@ -140,7 +145,7 @@ export class RelayModel {
       const step = this.add({
         lane, kind: "agent", title: ev.agent, origin: ev.origin,
         text: lane === "peer"
-          ? `Loaded by URL from ${ev.origin}; runs in your tab on this page's model.`
+          ? "Loaded by URL · runs in your tab on this page's model"
           : ev.isTopFrontMan ? "Runs in your tab." : "Runs in your tab (asked by the assistant).",
         cross: lane === "peer" && !this.crossed ? "out" : null,
       });
@@ -230,7 +235,7 @@ export class RelayModel {
 
   /** Use the chat's full answer instead of the trace's 300-character preview. */
   setAnswer(text) {
-    this.answer = String(text || "");
+    this.answer = withoutDemoNote(text);
     const step = this.steps.findLast((s) => s.kind === "answer");
     if (step) {
       step.text = this.answer;
@@ -245,7 +250,7 @@ export class RelayModel {
    * :param stays: Strings for "Stays on this side".
    * :param receiptForQr: (qr) -> receipt id or null.
    */
-  consentAsked(info, stays = [], receiptForQr = () => null) {
+  consentAsked(info, stays = [], receiptForQr = () => null, staysShort = "") {
     const parts = splitRequest(info.requestText);
     const receipt = parts.qr ? receiptForQr(parts.qr) : null;
     if (receipt !== null && receipt !== undefined) this.receiptId = receipt;
@@ -254,7 +259,7 @@ export class RelayModel {
     if (parts.question) crosses.push(parts.qr ? "The question" : `The question: “${short(parts.question, 80)}”`);
     this.consent = {
       peerLabel: info.peerLabel, peerOrigin: info.peerOrigin, requestText: String(info.requestText || ""),
-      bytes: parts.bytes, crosses, stays, state: "pending", askedAt: Date.now(), decidedAt: 0,
+      bytes: parts.bytes, crosses, stays, staysShort, state: "pending", askedAt: Date.now(), decidedAt: 0,
     };
     if (this.receiptId !== null) this.peerNotes.set(this.receiptId, { state: "pending", text: "" });
     this.add({ lane: "span", kind: "consent" });

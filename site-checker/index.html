@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://openrouter.ai https://otari.ai https://api.otari.ai https://eu.api.otari.ai https://generativelanguage.googleapis.com https://api.groq.com https://api.openai.com https://api.anthropic.com; frame-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; object-src 'none'; require-trusted-types-for 'script'; trusted-types agentify-website">
   <meta name="description" content="QR Receipt Check: private, in-browser format and consistency checks for Saudi simplified e-invoice QR codes. An open agentic website other sites can call.">
   <title>QR Receipt Check · Saudi e-invoice QR format checks</title>
+  <meta name="color-scheme" content="light">
   <link rel="stylesheet" href="css/site.css">
   <script src="vendor/jsQR.js"></script>
   <script type="module" src="js/app.js"></script>
@@ -25,6 +26,7 @@
   </header>
   <main id="main">
     <h1>Check a Saudi e-invoice QR code</h1>
+    <p class="pair-strip"><span class="site-tag p"><i></i>this site</span> Other sites' agents call this checker after their visitor allows it · <a id="claims-link" href="https://claim-desk-demo.github.io/">see it from Claim Desk <span aria-hidden="true">↗</span></a></p>
     <p class="lede">Paste the QR text of a simplified tax invoice, or drop a photo of the receipt. The page decodes the seller, VAT number, time, total and VAT and runs checks C01 to C09. Everything runs in this browser: nothing is uploaded.</p>
 
     <div class="checker-grid">

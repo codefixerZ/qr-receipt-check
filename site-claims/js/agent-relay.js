@@ -59,7 +59,7 @@ export class AgentRelay {
   }
 
   consentAsked(info) {
-    this.model.consentAsked(info, this.options.stays?.() || [], this.options.receiptForQr || (() => null));
+    this.model.consentAsked(info, this.options.stays?.() || [], this.options.receiptForQr || (() => null), this.options.staysShort?.() || "");
     this.changed();
     // Bring the gate into view and give it focus, so a keyboard user lands on the choice.
     const gate = this.track.querySelector(".consent .gate-title");
@@ -76,7 +76,7 @@ export class AgentRelay {
     this.model.consentDecided(info, decision);
     this.changed();
     // The gate's buttons are gone: keep focus on the gate (not the chat box far below).
-    const gate = this.track.querySelector(".consent .gate-title");
+    const gate = this.track.querySelector(".consent summary") || this.track.querySelector(".consent .gate-title");
     if (gate && (hadFocus || document.activeElement === document.body)) {
       gate.tabIndex = -1;
       gate.focus({ preventScroll: true });
@@ -145,8 +145,8 @@ export class AgentRelay {
         this.items.delete(id);
       }
     }
-    const last = this.track.lastElementChild;
-    if (fresh && last && this.track.scrollHeight > this.track.clientHeight) this.track.scrollTop = this.track.scrollHeight;
+    // Keep the newest card in view (item 3d). When everything fits, nothing scrolls and "You" stays on top.
+    if (this.track.scrollHeight > this.track.clientHeight) this.track.scrollTop = this.track.scrollHeight;
   }
 
   /** Draw one step into its list item. */
@@ -179,59 +179,64 @@ export class AgentRelay {
       // "Runs in your tab" says nothing new under a list of this site's own actions.
       if (step.text && !(step.lane === "desk" && step.calls.length)) card.append(el("span", { class: "sub", text: step.text }));
     } else if (step.kind === "answer") {
+      // Three lines, then the full answer in the chat (item 3b).
       card.append(el("p", { class: "ans-text", dir: "auto", text: step.text }));
+      const links = el("span", { class: "ans-links" },
+        el("button", { type: "button", class: "link-button", onclick: () => this.options.onReadAnswer?.(), text: "Read full answer ↓" }));
       const id = this.model.receiptId;
       if (id !== null && this.options.onShowReceipt) {
-        card.append(el("button", { type: "button", class: "link-button show-receipt", onclick: () => this.options.onShowReceipt(id), text: `Show receipt ${id}` }));
+        links.append(el("button", { type: "button", class: "link-button show-receipt", onclick: () => this.options.onShowReceipt(id), text: `Show receipt ${id}` }));
       }
+      card.append(links);
     } else if (step.kind === "review") {
       card.classList.add(`review-${step.state}`);
       card.append(el("span", { class: "sub", text: step.text }));
     } else {
       card.append(el("span", { class: "sub", dir: "auto", text: step.text || "" }));
     }
-    if (step.cross === "out") li.append(el("span", { class: "x lr", "aria-label": "crossed to the other site", text: "→" }));
-    if (step.kind === "answer" && step.back) li.append(el("span", { class: "x rl", "aria-label": "answer came back", text: "←" }));
+    if (step.cross === "out") li.append(el("span", { class: "gate-x lr", "aria-label": "crossed to the other site", text: "→" }));
+    if (step.kind === "answer" && step.back) li.append(el("span", { class: "gate-x rl", "aria-label": "answer came back", text: "←" }));
     li.append(card);
   }
 
   fillConsent(li) {
     const c = this.model.consent;
     if (!c) return;
-    // The time the gate waited for the visitor is shown here, not in the agents' time (spike risk 7).
-    const waited = c.decidedAt ? ` · ${seconds(c.decidedAt - c.askedAt)}` : "";
-    const badge = {
-      pending: ["wait", "Waiting for you"],
-      allowed: ["ok", `✓ Allowed by you · once${waited}`],
-      always: ["ok", `✓ Allowed by you · until reload${waited}`],
-      declined: ["no", `✕ Declined by you${waited}`],
-    }[c.state];
-    const title = el("div", { class: "hd" },
-      svgIcon(SHIELD),
-      el("span", { class: "gate-title", text: `Contact ${c.peerOrigin}?` }),
-      el("span", { class: `badge ${badge[0]}`, text: badge[1] }));
-    const cols = el("div", { class: "cols" },
+    const waited = c.decidedAt ? seconds(c.decidedAt - c.askedAt) : "";
+    const cols = () => el("div", { class: "cols" },
       el("div", { class: "col go" }, el("span", { class: "k", text: "Crosses the gate" }),
         el("ul", {}, ...c.crosses.map((t) => el("li", { dir: "auto", text: t })))),
       el("div", { class: "col stay" }, el("span", { class: "k", text: "Stays on this side" }),
         el("ul", {}, ...c.stays.map((t) => el("li", { text: t })))));
-    const exact = el("details", { class: "exact" },
+    const exact = () => el("details", { class: "exact" },
       el("summary", { text: `Exact text that crosses (${c.bytes} bytes)` }),
       el("pre", { dir: "auto", text: c.requestText }));
     li.setAttribute("aria-label", `Consent: contact ${c.peerLabel}`);
-    li.append(title);
-    if (c.state === "pending") li.append(el("p", { class: "who", text: `${c.peerLabel} is another website. It gets only what crosses, and only if you allow it.` }));
-    li.append(cols, exact);
-    if (c.state === "pending") {
-      const answer = (decision) => (event) => {
-        if (!this.options.answerConsent?.(decision, event)) {
-          this.options.onRefused?.("Use your mouse, keyboard or touch to answer: only a real click opens the gate.");
-        }
-      };
-      li.append(el("div", { class: "gate-actions" },
-        el("button", { type: "button", class: "allow", onclick: answer("allow"), text: "Allow once" }),
-        el("button", { type: "button", class: "always", onclick: answer("always"), text: "Always allow" }),
-        el("button", { type: "button", class: "decline", onclick: answer("decline"), text: "Decline" })));
+    if (c.state !== "pending") {
+      // Decided: one line (UI-REVIEW-SPLUS-R1 item 3a); the full lists stay one click away.
+      const line = c.state === "declined"
+        ? `✕ Declined · ${waited} · nothing crossed`
+        : `✓ Allowed ${c.state === "always" ? "until reload" : "once"} · ${waited} · ${c.bytes} B crossed${c.staysShort ? ` · ${c.staysShort} stayed` : ""}`;
+      li.append(el("details", { class: "gate-line" },
+        el("summary", { "aria-label": `${line}. Gate to ${c.peerOrigin}: show what crossed and what stayed` },
+          svgIcon(SHIELD),
+          el("span", { class: `gate-text ${c.state === "declined" ? "no" : "ok"}` }, line, " ", el("span", { class: "more", "aria-hidden": "true", text: "details" }))),
+        cols(), exact()));
+      return;
     }
+    li.append(el("div", { class: "hd" },
+      svgIcon(SHIELD),
+      el("span", { class: "gate-title", text: `Contact ${c.peerOrigin}?` }),
+      el("span", { class: "badge wait", text: "Waiting for you" })));
+    li.append(el("p", { class: "who", text: `${c.peerLabel} is another website. It gets only what crosses, and only if you allow it.` }), cols(), exact());
+    const answer = (decision) => (event) => {
+      if (!this.options.answerConsent?.(decision, event)) {
+        this.options.onRefused?.("Use your mouse, keyboard or touch to answer: only a real click opens the gate.");
+      }
+    };
+    li.append(el("div", { class: "gate-actions" },
+      el("button", { type: "button", class: "allow", onclick: answer("allow"), text: "Allow once" }),
+      el("button", { type: "button", class: "always", onclick: answer("always"), text: "Always allow" }),
+      el("button", { type: "button", class: "decline", onclick: answer("decline"), text: "Decline" })));
   }
 }
