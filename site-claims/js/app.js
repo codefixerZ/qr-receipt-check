@@ -1,28 +1,46 @@
-// Claim Desk page script: file intake and decoding, the receipts ledger, the summary strip,
-// finalising and export. Every rule lives in js/desk-page.js; this file only renders and
-// calls it. The page works with no assistant and no AI.
-import { DeskPage, CATEGORIES, MAX_RECEIPTS } from "./desk-page.js";
+// Claim Desk page script: file intake and decoding, the claim panel (total, tally, receipt
+// rows), the receipt focus view, finalising and export. Every rule lives in js/desk-page.js;
+// this file only renders and calls it. The page works with no assistant and no AI.
+// site.js (the assistant, the relay, Demo / My model) uses the DeskUI object exported here.
+import { DeskPage, MAX_RECEIPTS } from "./desk-page.js";
 import { PolicyStore } from "./policy-store.js";
 import { decodeFromBlob, NOT_IMAGE } from "./qr-decode.js";
 import { LIB_VERSION, DISCLAIMER, revealHidden } from "./qrcheck-lib.js";
 import { DIALOGS, reviewDetails } from "./desk-dialogs.js";
 import { AssistantMount } from "./assistant-mount.js";
-import { el, verdictBadge, clear, append } from "./render.js";
+import { el, clear, append } from "./render.js";
+import { ReceiptFocus, shortFinding, policyShort } from "./receipt-focus.js";
 
 const page = DeskPage.page;
 const $ = (id) => document.getElementById(id);
 const IMAGE_TYPES = /^image\/(png|jpeg|webp)$/;
 const VERDICTS = ["Pass", "Warning", "Fail", "Unreadable"];
+const GLYPH = { Pass: "✓", Warning: "!", Fail: "✕", Unreadable: "?" };
+const reduceMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 let busy = false;
 // The receipt whose last typed amount was refused, so the message clears on the next valid edit.
 let amountError = null;
-// The receipt whose exclusion reason is being typed, if any.
-let excludingId = null;
+// The receipt shown in the focus view.
+let selectedId = null;
 // The last focused control, so a re-render can put focus back where the visitor was.
 let lastFocusId = null;
 document.addEventListener("focusin", (e) => { if (e.target?.id) lastFocusId = e.target.id; });
-// Receipt id -> object URL of its image, for the ledger thumbnail. Revoked on reset.
+// Receipt id -> object URL of its image, for thumbnails and the focus view. Revoked on reset.
 const thumbs = new Map();
+// The total shown last, for the 250 ms count-up.
+let shownTotal = null;
+
+/** What site.js plugs in: the other site's note for a receipt, and whether the model is the demo. */
+export const DeskUI = {
+  peerNoteFor: () => null,
+  mock: false,
+  render: () => render(),
+  select: (id) => select(id),
+  ring: (id) => ring(id),
+  loadSamples: (options) => loadSamples(options),
+  say: (text) => say(text),
+  hasOwnReceipts: () => page.receipts.length > 0 && !samplesLoaded(),
+};
 
 function say(text) {
   $("status").textContent = text;
@@ -79,8 +97,7 @@ async function addFiles(entries, { samples = false } = {}) {
     await nextFrame();
     const res = await decodeFromBlob(toRead[i].blob, globalThis.jsQR);
     if (!res.ok && res.reason === NOT_IMAGE) {
-      // QA-15: a file the browser cannot read as an image (any or no MIME type) is refused
-      // by name, not added as an Unreadable receipt.
+      // QA-15: a file the browser cannot read as an image is refused by name.
       notes.push(`${toRead[i].file}: not an image (only PNG, JPEG or WebP photos).`);
       continue;
     }
@@ -90,20 +107,22 @@ async function addFiles(entries, { samples = false } = {}) {
       readError: res.ok ? null : "No QR code found in this image.",
       claimed: toRead[i].claimed ?? "",
       category: toRead[i].category,
+      qrBox: res.ok ? res.box : null,
     });
     blobs.push(toRead[i].blob);
   }
   const firstId = page.nextId;
   const result = page.addReceipts(decoded);
   for (let k = 0; k < (result.added || 0); k++) thumbs.set(firstId + k, URL.createObjectURL(blobs[k]));
+  if (result.added && (selectedId === null || !page.receipts.some((r) => r.id === selectedId))) selectedId = firstId;
   render();
   if (over > 0) notes.push(`Up to ${MAX_RECEIPTS} receipts per claim: ${over} not added.`);
   say([`${plural(result.added || 0, "receipt")} added.`, ...notes].join(" "));
   busy = false;
 }
 
-// "Save and start" in AI model settings reloads the page. Only the public sample pack is
-// remembered for this tab (a flag, no receipt data), so the judge path survives it.
+// A page reload (Demo / My model, or Save and start in AI settings) keeps only the public
+// sample pack for this tab (a flag, no receipt data), so the judge path survives it.
 const SAMPLE_FLAG = "claimDesk.samplePack";
 function rememberSamples(on) {
   try {
@@ -112,6 +131,9 @@ function rememberSamples(on) {
   } catch {
     // Storage can be off; the visitor then loads the samples again.
   }
+}
+function samplesLoaded() {
+  try { return sessionStorage.getItem(SAMPLE_FLAG) === "1"; } catch { return false; }
 }
 
 /**
@@ -136,13 +158,20 @@ async function confirmDiscard() {
   }, resolve));
   if (!ok) return false;
   forgetThumbs();
+  selectedId = null;
   return page.reset({ discardFinal: true }).ok;
 }
 
+/**
+ * Load the six sample receipts.
+ *
+ * :param options: {confirm: ask before replacing a claim (default true)}.
+ * :return: A promise of true when the samples are in the claim.
+ */
 async function loadSamples({ confirm = true } = {}) {
   if (confirm && !(await confirmDiscard())) {
     say("Kept the current claim.");
-    return;
+    return false;
   }
   say("Loading sample receipts…");
   rememberSamples(true);
@@ -158,182 +187,167 @@ async function loadSamples({ confirm = true } = {}) {
       forgetThumbs();
       page.reset({ discardFinal: true });
     }
+    selectedId = null;
     // QA-06: the sample claim has a fixed claim date, so its policy answer never ages.
     page.setClaimDate(list.claim_date ? Date.parse(`${list.claim_date}T12:00:00Z`) : null);
     await addFiles(entries, { samples: true });
+    return page.receipts.length > 0;
   } catch (error) {
     say(`The sample receipts could not load: ${error.message}`);
+    return false;
   }
 }
 
-// Short findings for the ledger (UI-DESIGN A.9). Each keeps its check or rule ID and the key
-// fact; the full messages are in the row's details.
-function shortFinding(check, row) {
-  switch (check.id) {
-    case "C01": return row.verdict === "Unreadable" && /QR code/.test(check.message) ? "No QR code found" : "QR text is not base64";
-    case "C02": return "QR data is cut off or malformed";
-    case "C03": return "Required QR fields missing or out of order";
-    case "C04": return check.status === "warning" ? "Hidden characters in seller name" : "Seller name unreadable";
-    case "C05": return "VAT number format";
-    case "C06": return check.status === "warning" ? "Timestamp format or date" : "Timestamp invalid or in the future";
-    case "C07": return "Total or VAT not a valid amount";
-    case "C08": return "VAT not 15/115 (may be zero-rated items)";
-    case "C11": {
-      const m = /Claimed ([\d.]+) SAR, but the QR total is ([\d.]+)/.exec(check.message);
-      return m ? `Claimed ${m[1]} ≠ QR ${m[2]}` : "Claimed amount ≠ QR total";
-    }
-    case "C12": return check.message.replace(/\.$/, "");
-    default: return check.message;
-  }
+/** The one line under a receipt's seller: category and its main finding. */
+function findingLine(receipt, row, summary) {
+  if (receipt.excluded) return `excluded by you · “${revealHidden(receipt.excludeReason)}”`;
+  const problem = row.checks.find((c) => c.status === "fail") || row.checks.find((c) => c.status === "warning");
+  const cat = receipt.category.replace("_", " ");
+  if (problem) return `${cat} · ${problem.id} ${shortFinding(problem, row)}`;
+  const flag = summary.policy_flags.find((f) => f.rule !== "P1");
+  if (flag) return `${cat} · ${flag.rule} ${policyShort(flag, receipt, page.policy)}`;
+  return `${cat} · all checks pass`;
 }
 
-function policyShort(flag, receipt) {
-  if (flag.rule === "P1") return "Fail/unreadable can't be claimed";
-  if (flag.rule === "P2") {
-    const cap = page.policy?.rules?.P2?.caps_sar?.[receipt.category];
-    return `Over ${receipt.category.replace("_", " ")} cap${cap !== undefined ? ` (${cap.toFixed(2)})` : ""}`;
-  }
-  if (flag.rule === "P3") return "Older than 90 days";
-  return flag.message;
+function stamp(verdict, excluded) {
+  if (excluded) return el("span", { class: "stamp excl", text: "Excluded" });
+  return el("span", { class: `stamp ${verdict.toLowerCase()}` }, el("span", { "aria-hidden": "true", text: GLYPH[verdict] }), ` ${verdict}`);
 }
 
-function findingsCell(receipt, row, summary) {
-  const problems = row.checks.filter((c) => c.status === "fail" || c.status === "warning" || (c.id === "C11" && c.status === "warning"));
-  const items = [];
-  for (const c of problems) {
-    items.push(el("li", { class: `finding f-${c.status}` }, el("span", { class: "mono id", text: c.id }), " ", el("span", { dir: "auto", text: shortFinding(c, row) })));
-  }
-  for (const f of summary.policy_flags) {
-    items.push(el("li", { class: "finding f-policy" }, el("span", { class: "chip policy-chip", text: f.rule }), " ", el("span", { text: policyShort(f, receipt) })));
-  }
-  const detail = el("details", { class: "row-detail" },
-    el("summary", { id: `detail-${receipt.id}`, "aria-label": `Details of receipt ${receipt.id}`, text: "Details" }),
-    el("dl", {},
-      el("dt", { text: "Seller" }), el("dd", { dir: "auto", text: revealHidden(row.fields.seller_name ?? "—") }),
-      el("dt", { text: "VAT number" }), el("dd", { class: "mono", text: row.fields.vat_number ?? "—" }),
-      el("dt", { text: "Timestamp" }), el("dd", { class: "mono", text: row.fields.timestamp ?? "—" }),
-      el("dt", { text: "VAT (SAR)" }), el("dd", { class: "mono", text: row.fields.vat ?? "—" }),
-      el("dt", { text: "File" }), el("dd", { class: "mono", text: receipt.file }),
-      receipt.excluded ? el("dt", { text: "Excluded because" }) : null,
-      receipt.excluded ? el("dd", { dir: "auto", text: revealHidden(receipt.excludeReason) }) : null),
-    el("ul", { class: "check-list" }, ...row.checks.filter((c) => c.status !== "pass").map((c) =>
-      el("li", {}, el("span", { class: "mono id", text: `${c.id} ${c.status}` }), " ", el("span", { dir: "auto", text: c.message })))),
-    summary.policy_flags.length ? el("ul", { class: "check-list" }, ...summary.policy_flags.map((f) =>
-      el("li", {}, el("span", { class: "mono id", text: f.rule }), " ", el("span", { text: f.message })))) : null);
-  return el("td", { class: "findings" },
-    items.length ? el("ul", { class: "findings-list" }, ...items) : el("span", { class: "muted", text: "No problems" }),
-    detail);
+function select(id) {
+  if (!page.receipts.some((r) => r.id === id)) return;
+  selectedId = id;
+  render();
 }
 
-function receiptCell(receipt, row) {
-  const src = thumbs.get(receipt.id);
-  return el("td", { class: "receipt-cell" },
-    src ? el("img", { class: "thumb", src, alt: "", width: 32, height: 40 }) : el("span", { class: "thumb thumb-empty", "aria-hidden": "true" }),
-    el("span", { class: "receipt-text" },
-      el("bdi", { class: "seller", title: revealHidden(row.fields.seller_name ?? ""), text: revealHidden(row.fields.seller_name ?? "No QR data") }),
-      el("span", { class: "file", title: receipt.file, text: receipt.file })));
+/** UI-REVIEW-2 §3.4: the row the agent touched rings for 2.4 s and scrolls into view. */
+function ring(id) {
+  const node = $(`row-${id}`);
+  if (!node) return;
+  node.scrollIntoView?.({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" });
+  if (reduceMotion()) return;
+  node.classList.remove("touched");
+  void node.offsetWidth;
+  node.classList.add("touched");
 }
 
 function render() {
-  const tbody = $("receipt-rows");
-  clear(tbody);
+  const list = $("receipt-rows");
   const state = page.getState();
   const rows = page.rows();
   const locked = !!page.final;
   const has = page.receipts.length > 0;
   $("empty-state").hidden = has;
-  $("ledger-wrap").hidden = !has;
   $("summary").hidden = !has;
-  $("drop").classList.toggle("compact", has);
+  // Problem 6: no "+ Photos" on a final claim.
+  $("add-photos").hidden = locked;
+  $("drop").hidden = locked;
+  $("finalize").hidden = locked || !has;
+  $("claim-h").textContent = has ? `Claim · ${plural(page.receipts.length, "receipt")}` : "Claim";
   const touched = page.touched;
   page.touched = null;
+  if (typeof touched === "number" && page.receipts.some((r) => r.id === touched)) selectedId = touched;
+  if (selectedId !== null && !page.receipts.some((r) => r.id === selectedId)) selectedId = page.receipts[0]?.id ?? null;
+  if (selectedId === null && has) selectedId = page.receipts[0].id;
+  clear(list);
   page.receipts.forEach((r, i) => {
     const row = rows[i];
     const summary = state.receipts[i];
-    const claimed = locked
-      ? el("span", { class: "num-text", text: r.claimed || "—" })
-      : el("input", {
-        id: `claimed-${r.id}`, type: "text", inputmode: "decimal", size: 7, value: r.claimed,
-        "aria-label": `Claimed amount for receipt ${r.id}`,
-        onchange: (e) => {
-          // QA-12: re-render after the browser has moved focus (Tab), then restore that focus.
-          const input = e.target;
-          const value = input.value;
-          setTimeout(() => {
-            const res = page.setClaimed(r.id, value);
-            if (res.ok) {
-              // A valid edit on any row clears a stale "not an amount" message.
-              if (amountError !== null) say("");
-              amountError = null;
-              return;
-            }
-            // R2-03: a refused amount is not kept in the field; the claim keeps its value.
-            amountError = r.id;
-            input.value = r.claimed;
-            input.setAttribute("aria-invalid", "true");
-            say(`Receipt ${r.id}: "${value.slice(0, 20)}" is not an amount. ${res.reason} Kept ${r.claimed || "no amount"}.`);
-          }, 0);
+    const src = thumbs.get(r.id);
+    const peer = DeskUI.peerNoteFor(r.id);
+    const li = el("li", { class: `rrow${r.id === selectedId ? " sel" : ""}${r.excluded ? " excluded" : ""}${peer?.state === "pending" ? " gate" : ""}`, id: `row-${r.id}` },
+      el("button", {
+        type: "button", class: "rsel", "aria-current": r.id === selectedId ? "true" : null,
+        "aria-label": `Receipt ${r.id}: ${revealHidden(row.fields.seller_name ?? "no QR data")}, ${r.excluded ? "excluded" : row.verdict}, claimed ${r.claimed || "no amount"} SAR`,
+        onclick: () => {
+          select(r.id);
+          // On a phone the receipt view is below the list: bring it up.
+          if (window.matchMedia?.("(max-width: 760px)").matches) $("focus").scrollIntoView?.({ block: "start", behavior: reduceMotion() ? "auto" : "smooth" });
         },
-      });
-    const category = locked
-      ? el("span", { text: r.category.replace("_", " ") })
-      : el("select", {
-        id: `category-${r.id}`, "aria-label": `Category of receipt ${r.id}`,
-        onchange: (e) => {
-          const res = page.setCategory({ id: r.id, category: e.target.value });
-          if (!res.ok) say(res.reason);
-        },
-      }, ...CATEGORIES.map((c) => el("option", { value: c, selected: c === r.category, text: c.replace("_", " ") })));
-    let actions = null;
-    if (r.excluded) {
-      actions = el("div", {},
-        el("div", { class: "small excluded-reason", dir: "auto", title: revealHidden(r.excludeReason), text: `Excluded: ${revealHidden(r.excludeReason)}` }),
-        locked ? null : el("button", { type: "button", class: "link-button", id: `include-${r.id}`, "aria-label": `Put back receipt ${r.id}`, onclick: () => page.include(r.id), text: "Put back" }));
-    } else if (excludingId === r.id) {
-      actions = el("div", { class: "exclude-form" },
-        el("label", { for: `reason-${r.id}`, text: "Reason (goes in the CSV)" }),
-        el("input", {
-          id: `reason-${r.id}`, type: "text", maxlength: 200,
-          // Enter excludes, Escape keeps the receipt.
-          onkeydown: (e) => {
-            if (e.key === "Enter") { e.preventDefault(); excludeFromPage(r.id); }
-            if (e.key === "Escape") { e.preventDefault(); excludingId = null; lastFocusId = `exclude-${r.id}`; render(); }
-          },
-        }),
-        el("div", { class: "row" },
-          el("button", { type: "button", id: `exclude-confirm-${r.id}`, onclick: () => excludeFromPage(r.id), text: "Exclude receipt" }),
-          el("button", { type: "button", class: "secondary", id: `exclude-cancel-${r.id}`, onclick: () => { excludingId = null; lastFocusId = `exclude-${r.id}`; render(); }, text: "Keep it" })));
-    } else if (!locked) {
-      actions = el("button", { type: "button", class: "link-button", id: `exclude-${r.id}`, "aria-label": `Exclude receipt ${r.id}`, onclick: () => { excludingId = r.id; lastFocusId = `reason-${r.id}`; render(); }, text: "⋯ Exclude" });
-    }
-    const tr = el("tr", { id: `row-${r.id}`, class: r.excluded ? "excluded" : "" },
-      el("td", { class: "c-num", text: r.id }),
-      receiptCell(r, row),
-      el("td", { class: "num", text: row.fields.total ?? "—" }),
-      el("td", { class: "num" }, claimed),
-      el("td", { class: "verdict-cell" }, verdictBadge(row.verdict)),
-      findingsCell(r, row, summary),
-      el("td", {}, category),
-      el("td", { class: "actions" }, actions));
-    tbody.append(tr);
-    if (touched === r.id) highlight(tr);
+      },
+      src ? el("img", { class: `thumb${row.verdict === "Unreadable" ? " blur" : ""}`, src, alt: "", width: 30, height: 40 }) : el("span", { class: "thumb thumb-empty", "aria-hidden": "true" }),
+      el("span", { class: "rt" },
+        el("bdi", { class: "s", text: revealHidden(row.fields.seller_name ?? "No QR found") }),
+        el("span", { class: "f", dir: "auto", text: findingLine(r, row, summary) })),
+      el("span", { class: "ramt" },
+        el("span", { class: `a${r.excluded ? " x" : ""}`, text: r.claimed || "—" }),
+        stamp(row.verdict, r.excluded))));
+    list.append(li);
+    if (touched === r.id) setTimeout(() => ring(r.id), 0);
   });
+  renderSummary(rows);
+  renderFocus(state, rows, locked);
+  renderFinal(touched === "final");
   setTimeout(() => {
     const active = document.activeElement;
     if ((!active || active === document.body) && lastFocusId && $(lastFocusId)) $(lastFocusId).focus();
   }, 0);
-  renderSummary(rows);
-  renderFinal(touched === "final");
 }
 
-/** UI-DESIGN A.7: the row an agent just changed (after the visitor confirmed) scrolls into view and glows. */
-function highlight(node) {
-  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  node.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
-  if (reduce) return;
-  node.classList.remove("touched");
-  void node.offsetWidth;
-  node.classList.add("touched");
+const focus = new ReceiptFocus($("focus"), {
+  setClaimed: (id, input) => {
+    // QA-12: re-render after the browser has moved focus (Tab), then restore that focus.
+    const value = input.value;
+    setTimeout(() => {
+      const res = page.setClaimed(id, value);
+      if (res.ok) {
+        if (amountError !== null) say("");
+        amountError = null;
+        return;
+      }
+      // R2-03: a refused amount is not kept in the field; the claim keeps its value.
+      const r = page.receipts.find((x) => x.id === id);
+      amountError = id;
+      input.value = r?.claimed ?? "";
+      input.setAttribute("aria-invalid", "true");
+      say(`Receipt ${id}: "${value.slice(0, 20)}" is not an amount. ${res.reason} Kept ${r?.claimed || "no amount"}.`);
+    }, 0);
+  },
+  setCategory: (id, category) => {
+    const res = page.setCategory({ id, category });
+    if (!res.ok) say(res.reason);
+  },
+  exclude: (id, reason) => {
+    const res = page.exclude({ id, reason });
+    if (!res.ok) {
+      say(res.reason);
+      return false;
+    }
+    lastFocusId = `include-${id}`;
+    say(`Receipt ${id} excluded.`);
+    return true;
+  },
+  include: (id) => {
+    const res = page.include(id);
+    if (res.ok) {
+      lastFocusId = `exclude-${id}`;
+      say(`Receipt ${id} is back in the claim.`);
+    }
+  },
+  rerender: () => render(),
+});
+$("focus-prev").addEventListener("click", () => step(-1));
+$("focus-next").addEventListener("click", () => step(1));
+function step(delta) {
+  const i = page.receipts.findIndex((r) => r.id === selectedId);
+  const next = page.receipts[i + delta];
+  if (next) {
+    select(next.id);
+    lastFocusId = null;
+    $(delta < 0 ? "focus-prev" : "focus-next").focus();
+  }
+}
+
+function renderFocus(state, rows, locked) {
+  const i = page.receipts.findIndex((r) => r.id === selectedId);
+  if (i < 0) {
+    focus.render(null);
+    return;
+  }
+  focus.render({
+    receipt: page.receipts[i], row: rows[i], summary: state.receipts[i], index: i, count: page.receipts.length,
+    thumb: thumbs.get(selectedId), policy: page.policy, peer: DeskUI.peerNoteFor(selectedId), mock: DeskUI.mock, locked,
+  });
 }
 
 function renderSummary(rows) {
@@ -342,42 +356,47 @@ function renderSummary(rows) {
   const total = rows.length || 1;
   const box = $("summary-counts");
   clear(box);
-  append(box, el("span", { class: "count-total" }, el("strong", { text: String(rows.length) }), ` ${rows.length === 1 ? "receipt" : "receipts"}`),
-    ...VERDICTS.map((v) => el("span", { class: `count-chip v-${v.toLowerCase()}` }, verdictBadge(v), el("strong", { text: String(counts[v]) }))));
+  for (const v of VERDICTS) {
+    box.append(el("span", { class: `count c-${v.toLowerCase()}` }, el("i", { class: "dot", "aria-hidden": "true" }), `${v} `, el("b", { text: String(counts[v]) })));
+  }
   const tally = $("tally");
   clear(tally);
   tally.setAttribute("aria-label", VERDICTS.map((v) => `${counts[v]} ${v.toLowerCase()}`).join(", "));
   for (const v of VERDICTS) {
-    if (counts[v]) tally.append(el("span", { class: `seg seg-${v.toLowerCase()}`, style: `width:${(100 * counts[v]) / total}%` }));
+    if (counts[v]) tally.append(el("span", { class: `seg seg-${v.toLowerCase()}`, style: `flex:${counts[v] / total}` }));
   }
   const t = page.totals();
   const totals = $("totals");
   clear(totals);
-  append(totals,
-    el("span", { text: `Included ${t.included_total_sar} SAR` }),
-    el("span", { class: "muted", text: ` · ${t.included} included, ${t.excluded} excluded` }),
-    t.problems_included ? el("span", { class: "v-fail", text: ` · ${t.problems_included} with problems still included` }) : null,
-    el("span", { class: "muted claim-date", text: ` · Claim date ${claimDateText()}` }));
-  $("finalize").hidden = !!page.final;
+  const amount = el("b", { class: "num", text: t.included_total_sar });
+  append(totals, amount,
+    el("span", { text: ` SAR included · ${t.excluded} excluded` }),
+    t.problems_included ? el("span", { class: "problems", text: `${t.problems_included} with problems still included` }) : null,
+    el("span", { class: "claim-date", text: `Claim date ${claimDateText()}` }));
+  countUp(amount, shownTotal, t.includedHalalas);
+  shownTotal = t.includedHalalas;
   $("finalize").disabled = !rows.length;
 }
 
-/** R2-04: the date policy ages are measured on, shown in the summary strip. */
+/** §3.4: the total counts up over 250 ms when it changes. */
+function countUp(node, from, to) {
+  if (from === null || from === to || reduceMotion()) return;
+  const start = performance.now();
+  const frame = (now) => {
+    const k = Math.min(1, (now - start) / 250);
+    if (!node.isConnected) return;
+    node.textContent = ((from + (to - from) * k) / 100).toFixed(2);
+    if (k < 1) requestAnimationFrame(frame);
+    else node.textContent = (to / 100).toFixed(2);
+  };
+  requestAnimationFrame(frame);
+}
+
+/** R2-04: the date policy ages are measured on. */
 function claimDateText() {
   const opts = { day: "numeric", month: "short", year: "numeric" };
   if (page.claimDate !== null) return `${new Date(page.claimDate).toLocaleDateString("en-GB", { ...opts, timeZone: "UTC" })} (sample claim)`;
   return `${new Date(page.referenceTime()).toLocaleDateString("en-GB", opts)} (today)`;
-}
-
-function excludeFromPage(id) {
-  const res = page.exclude({ id, reason: $(`reason-${id}`)?.value || "" });
-  if (!res.ok) {
-    say(res.reason);
-    return;
-  }
-  excludingId = null;
-  lastFocusId = `include-${id}`;
-  say(`Receipt ${id} excluded.`);
 }
 
 async function finalizeFromButton() {
@@ -399,8 +418,11 @@ async function finalizeFromButton() {
   try {
     const res = page.finalize(args);
     say(res.ok ? `Claim finalised: ${res.reference}.` : res.reason);
-    // R2-02: the Finalise button is gone; put focus on the result's first action.
-    if (res.ok) setTimeout(() => $("download-csv")?.focus(), 0);
+    if (res.ok) {
+      page.touch("final");
+      // R2-02: the Finalise button is gone; put focus on the result's first action.
+      setTimeout(() => $("download-csv")?.focus(), 0);
+    }
   } catch (error) {
     // AC-38: report the outcome as unknown; never repeat it automatically.
     say(`Finalising failed part-way; the outcome is unknown (${error.message}). Do not finalise again: reload the page and check.`);
@@ -420,17 +442,16 @@ function renderFinal(touched = false) {
   if (!page.final) return;
   if (csvUrl) URL.revokeObjectURL(csvUrl);
   // QA-11: a UTF-8 byte order mark so Excel shows Arabic names; it is not part of the hashed rows.
-  csvUrl = URL.createObjectURL(new Blob(["\uFEFF", page.final.csv], { type: "text/csv;charset=utf-8" }));
-  const box = el("div", { class: "final-box", id: "final-box" },
-    el("div", { class: "stamp" }, el("span", { class: "stamp-label", text: "Final" }), el("span", { class: "stamp-ref", text: page.final.reference })),
-    el("p", { text: `${plural(page.final.totals.included, "receipt")} included (${page.final.totals.included_total_sar} SAR), ${page.final.totals.excluded} excluded. Finalised ${page.final.finalizedAt.replace("T", " ").slice(0, 16)} UTC.` }),
-    el("p", { class: "small mono", text: `SHA-256 of the CSV rows: ${page.final.rowsSha256}` }),
-    el("p", { class: "small", text: `Checks by qrcheck-lib v${LIB_VERSION}. ${DISCLAIMER}` }),
+  csvUrl = URL.createObjectURL(new Blob(["﻿", page.final.csv], { type: "text/csv;charset=utf-8" }));
+  const box = el("div", { class: `final-box${touched && !reduceMotion() ? " drop-in" : ""}`, id: "final-box" },
+    el("div", { class: "final-stamp" }, el("span", { class: "stamp-label", text: "Final" }), el("span", { class: "stamp-ref", text: page.final.reference })),
+    el("p", { class: "small", text: `${plural(page.final.totals.included, "receipt")} included (${page.final.totals.included_total_sar} SAR), ${page.final.totals.excluded} excluded. Finalised ${page.final.finalizedAt.replace("T", " ").slice(0, 16)} UTC.` }),
+    el("details", { class: "small sha" }, el("summary", { text: "SHA-256 of the CSV rows" }), el("p", { class: "mono", text: page.final.rowsSha256 })),
     el("div", { class: "row no-print" },
-      el("a", { class: "button", id: "download-csv", href: csvUrl, download: `${page.final.reference}.csv`, text: "Download CSV" }),
-      el("button", { type: "button", class: "secondary", onclick: () => window.print(), text: "Print summary" })));
+      el("a", { class: "btn fin", id: "download-csv", href: csvUrl, download: `${page.final.reference}.csv`, text: "Download CSV" }),
+      el("button", { type: "button", class: "btn", onclick: () => window.print(), text: "Print summary" })));
   area.append(box);
-  if (touched) highlight(box);
+  if (touched) box.scrollIntoView?.({ block: "nearest" });
 }
 
 function start() {
@@ -456,7 +477,7 @@ function start() {
     addFiles([...e.target.files].map((f) => ({ file: f.name, blob: f })));
     e.target.value = "";
   });
-  // The whole claim card accepts dropped photos.
+  // The whole claim panel accepts dropped photos.
   const card = $("claim");
   card.addEventListener("dragover", (e) => { e.preventDefault(); card.classList.add("over"); });
   card.addEventListener("dragleave", (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("over"); });
@@ -470,9 +491,7 @@ function start() {
   $("claimant-name").addEventListener("input", sync);
   $("employee-id").addEventListener("input", sync);
   render();
-  let reload = false;
-  try { reload = sessionStorage.getItem(SAMPLE_FLAG) === "1"; } catch { reload = false; }
-  if (reload) loadSamples({ confirm: false }).then(() => say("Sample receipts loaded again after the page restarted (claimed-amount edits are not kept)."));
+  if (samplesLoaded()) loadSamples({ confirm: false }).then((ok) => ok && say("Sample receipts loaded again after the page restarted (claimed-amount edits are not kept)."));
 }
 
 start();

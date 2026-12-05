@@ -11,6 +11,7 @@ const FILES = [
   ["shared/selftest.js", "js/selftest.js"],
   ["shared/conformance.js", "js/conformance.js"],
   ["shared/assistant-mount.js", "js/assistant-mount.js"],
+  ["shared/demo-model.js", "js/demo-model.js"],
   ["shared/site.css", "css/site.css"],
   ["tools/node_modules/jsqr/dist/jsQR.js", "vendor/jsQR.js"],
   ["tools/node_modules/jsqr/LICENSE", "vendor/jsQR-LICENSE.txt"],

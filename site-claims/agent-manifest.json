@@ -21,8 +21,8 @@
     }
   ],
   "llm_router": {
-    "base_url": "https://openrouter.ai/api/v1",
-    "mock": false,
+    "base_url": "https://claim-desk-demo.github.io/demo-model/v1",
+    "mock": true,
     "byok_router": "https://openrouter.ai/api/v1"
   },
   "allowed_peers": [

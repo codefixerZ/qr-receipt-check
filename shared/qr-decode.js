@@ -52,7 +52,8 @@ export function boxDownscale(data, width, height, factor) {
  * :param data: Uint8ClampedArray of RGBA pixels.
  * :param width: Width in pixels.
  * :param height: Height in pixels.
- * :return: {ok: true, text, attempt} or {ok: false, reason}.
+ * :return: {ok: true, text, attempt, box} or {ok: false, reason}. box is where the QR sits,
+ *   as fractions of the image ({x, y, w, h}, 0..1), or null; the page uses it to show the QR.
  */
 export function decodeFromRgba(jsQR, data, width, height) {
   const attempts = [1, 2, 3, 4];
@@ -64,10 +65,26 @@ export function decodeFromRgba(jsQR, data, width, height) {
     }
     const code = jsQR(img.data, img.width, img.height, { inversionAttempts: "attemptBoth" });
     if (code && typeof code.data === "string" && code.data.length) {
-      return { ok: true, text: code.data, attempt: factor };
+      return { ok: true, text: code.data, attempt: factor, box: qrBox(code.location, img.width, img.height) };
     }
   }
   return { ok: false, reason: NO_QR };
+}
+
+/**
+ * The QR's bounding box as fractions of the image, from jsQR's corner points.
+ *
+ * :return: {x, y, w, h} in 0..1, or null when the corners are missing.
+ */
+export function qrBox(location, width, height) {
+  const pts = ["topLeftCorner", "topRightCorner", "bottomLeftCorner", "bottomRightCorner"].map((k) => location?.[k]).filter(Boolean);
+  if (pts.length !== 4 || !width || !height) return null;
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const xs = pts.map((p) => p.x / width);
+  const ys = pts.map((p) => p.y / height);
+  const x = clamp(Math.min(...xs));
+  const y = clamp(Math.min(...ys));
+  return { x, y, w: clamp(Math.max(...xs)) - x, h: clamp(Math.max(...ys)) - y };
 }
 
 /**

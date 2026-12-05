@@ -52,7 +52,16 @@ for (const { dir, net } of SITES) {
     assert.equal(m.networks[0].name, net);
     assert.equal(m.networks[0].hocon, `./${net}.network.json`);
     assert.equal(m.peer_policy.mode, "closed");
-    assert.equal(m.llm_router.mock, false);
+    // Default inference (spec §4): Claim Desk's default router is the scripted demo model
+    // in the page (mock, same origin, no key); a visitor key goes only to byok_router.
+    // The checker keeps no default router.
+    if (dir === "site-claims") {
+      assert.equal(m.llm_router.mock, true);
+      assert.equal(new URL(m.llm_router.base_url).pathname, "/demo-model/v1");
+      assert.equal(m.llm_router.byok_router, "https://openrouter.ai/api/v1");
+    } else {
+      assert.equal(m.llm_router.mock, false);
+    }
     assert.equal(m.deployment.mode, "static");
     assert.equal(m.actions.bridge, "./bridge/action-bridge.html");
     const links = JSON.parse(readFileSync(path.join(APP, dir, "links.json"), "utf8"));

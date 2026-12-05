@@ -73,7 +73,7 @@ export class ClaimDesk {
   /**
    * Add decoded receipts. Only the first MAX_RECEIPTS of a claim are kept.
    *
-   * :param list: [{file, payload|null, readError?, claimed?, category?}].
+   * :param list: [{file, payload|null, readError?, claimed?, category?, qrBox?}].
    * :return: {ok, added, refused: [{file, reason}], message}.
    */
   addReceipts(list) {
@@ -95,6 +95,8 @@ export class ClaimDesk {
         category,
         excluded: false,
         excludeReason: "",
+        // Where the QR sits in the photo (fractions), for the receipt view only. Display data.
+        qrBox: item.qrBox && typeof item.qrBox === "object" ? { ...item.qrBox } : null,
       });
       added += 1;
     }

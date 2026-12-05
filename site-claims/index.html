@@ -13,96 +13,124 @@
 </head>
 <body class="desk">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="site">
-    <a class="name" href="./"><svg class="glyph" viewBox="0 0 18 22" aria-hidden="true" focusable="false"><path d="M2 1h14v18l-2.33-1.5L11.33 19 9 17.5 6.67 19 4.33 17.5 2 19z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 6h8M5 9h8M5 12h5" stroke="currentColor" stroke-width="1.4"/></svg>Claim Desk</a>
+  <header class="top">
+    <a class="brand" href="./"><span class="mark" aria-hidden="true"><svg width="14" height="17" viewBox="0 0 18 22" focusable="false"><path d="M2 1h14v18l-2.33-1.5L11.33 19 9 17.5 6.67 19 4.33 17.5 2 19z" fill="#fff"/><path d="M5 6h8M5 9h8M5 12h5" stroke="#2350C8" stroke-width="1.6"/></svg></span>Claim Desk</a>
     <nav aria-label="Main">
       <a href="#claim" aria-current="page">Claim</a>
-      <a href="#assistant">Ask the assistant</a>
+      <a href="#how">How it works</a>
       <a href="conformance.html">Spec conformance</a>
       <a id="checker-link" href="https://codefixerz.github.io/qr-receipt-check/" title="Another website: https://codefixerz.github.io/qr-receipt-check/">QR Receipt Check <span aria-hidden="true">↗</span></a>
     </nav>
-    <span class="trust-chip">Runs in this browser · nothing uploaded</span>
-  </header>
-  <main id="main" class="desk-layout">
-    <div class="desk-main">
-      <section class="card claim-card" id="claim" aria-labelledby="claim-h">
-        <div class="claim-head">
-          <h1 id="claim-h">Expense claim</h1>
-          <div class="claimant">
-            <label for="claimant-name">Claimant</label>
-            <input id="claimant-name" type="text" autocomplete="off" maxlength="80" aria-describedby="claimant-note">
-            <label for="employee-id">Employee ID</label>
-            <input id="employee-id" type="text" autocomplete="off" maxlength="40" size="10" aria-describedby="claimant-note">
-            <span id="claimant-note" class="small muted">Private: stays in this page; never sent to the checker or put in a prompt.</span>
-          </div>
-          <button type="button" class="link-button no-print" id="new-claim">New claim</button>
-        </div>
-        <p class="lede">Add receipt photos. Each receipt's QR code is read and checked in this browser and compared with the amount claimed. The assistant is optional.</p>
-
-        <div id="final-area"></div>
-
-        <div id="summary" class="summary" hidden>
-          <div class="summary-counts" id="summary-counts"></div>
-          <div class="tally" id="tally" role="img"></div>
-          <div class="summary-foot">
-            <span id="totals" class="totals" aria-live="polite"></span>
-            <button type="button" id="finalize" class="no-print">Finalise claim…</button>
-          </div>
-        </div>
-
-        <div id="empty-state" class="empty-state">
-          <div class="sample-thumbs" aria-hidden="true">
-            <img src="samples/receipt-1-fuel.png" alt="" width="64" height="102">
-            <img src="samples/receipt-2-cafe.png" alt="" width="64" height="102">
-            <img src="samples/receipt-3-lunch.png" alt="" width="64" height="102">
-          </div>
-          <button type="button" id="load-samples" class="primary-big">Load sample receipts</button>
-          <p class="small muted">Six fictional receipts dated November 2026, or drop up to 30 receipt photos below.</p>
-        </div>
-
-        <div class="tablewrap" id="ledger-wrap" hidden>
-          <table class="data ledger" id="receipts">
-            <caption class="skip">Receipts in this claim</caption>
-            <thead><tr>
-              <th scope="col" class="c-num">#</th>
-              <th scope="col">Receipt</th>
-              <th scope="col" class="num">QR total<br>SAR</th>
-              <th scope="col" class="num">Claimed<br>SAR</th>
-              <th scope="col">QR check</th>
-              <th scope="col">Findings</th>
-              <th scope="col">Category</th>
-              <th scope="col"><span class="skip">Actions</span></th>
-            </tr></thead>
-            <tbody id="receipt-rows"></tbody>
-          </table>
-        </div>
-
-        <div class="drop no-print" id="drop">
-          <label for="files" class="drop-label">+ Add receipt photos</label>
-          <input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple>
-          <span class="small muted">PNG or JPEG, up to 30 per claim. You can also drop them anywhere on this card.</span>
-        </div>
-        <p id="status" class="status-line" role="status" aria-live="polite"></p>
-        <p class="disclaimer" id="disclaimer">Format and consistency checks only. Not a ZATCA validation and not tax advice.</p>
-      </section>
+    <span class="sp"></span>
+    <span class="chip-trust"><i aria-hidden="true"></i>Runs in your browser · nothing uploaded</span>
+    <div class="mode" role="group" aria-label="Which model answers">
+      <button type="button" id="mode-demo" aria-pressed="true">Demo · no key</button>
+      <button type="button" id="mode-mine" aria-pressed="false">My model</button>
     </div>
+  </header>
 
-    <section id="assistant" class="assistant card" aria-labelledby="assistant-heading">
-      <h2 id="assistant-heading">Assistant <span class="small muted">(optional)</span></h2>
-      <p class="assistant-note small">Uses the AI model you choose; the site never pays for AI. Your messages and the claim data it reads go to that provider. You confirm every change.</p>
-      <p id="assistant-status" class="small" role="status">Connecting the assistant… If this message stays, the assistant could not load. Everything on this page works without it.</p>
+  <section class="hero" aria-labelledby="hero-h">
+    <div>
+      <p class="eyebrow">Open Agentic Web · Saudi e-invoice receipts</p>
+      <h1 id="hero-h"><span class="d">Claim Desk</span> asks another website's agent, <span class="p">QR&nbsp;Receipt&nbsp;Check</span>, about&nbsp;your&nbsp;receipts. <span class="g">You approve every hand&#8209;off.</span></h1>
+      <p class="lede">Code in this tab checks every QR, not AI. The agents explain and act; the other site never sees your name, ID or key.</p>
+    </div>
+    <div class="cta">
+      <div>
+        <button type="button" class="btn primary" id="play-demo"><span class="play" aria-hidden="true"></span><span id="play-label">Play the 60-second demo</span></button>
+        <small id="play-note">Scripted model · no sign-in, no key</small>
+      </div>
+      <button type="button" class="btn" id="load-samples">Load receipts only</button>
+    </div>
+  </section>
+
+  <main id="main" class="work">
+    <section class="panel claim" id="claim" aria-labelledby="claim-h">
+      <div class="ph"><h2 id="claim-h">Claim</h2><span class="site-tag d"><i></i>this site</span><button type="button" class="link-button no-print" id="new-claim">New claim</button></div>
+      <details class="claimant" id="claimant">
+        <summary>Claimant <span class="muted">· private</span></summary>
+        <div class="claimant-fields">
+          <label for="claimant-name">Name</label>
+          <input id="claimant-name" type="text" autocomplete="off" maxlength="80" aria-describedby="claimant-note">
+          <label for="employee-id">Employee ID</label>
+          <input id="employee-id" type="text" autocomplete="off" maxlength="40" aria-describedby="claimant-note">
+          <p id="claimant-note" class="small muted">Stays in this page: never sent to the other site or put in a prompt.</p>
+        </div>
+      </details>
+      <div id="final-area"></div>
+      <div id="summary" class="summary" hidden>
+        <div class="total" id="totals" aria-live="polite"></div>
+        <div class="tally" id="tally" role="img"></div>
+        <div class="counts" id="summary-counts"></div>
+      </div>
+      <div id="empty-state" class="empty-state">
+        <div class="fan" aria-hidden="true">
+          <img src="samples/receipt-1-fuel.png" alt="" width="64" height="102">
+          <img src="samples/receipt-3-lunch.png" alt="" width="64" height="102">
+          <img src="samples/receipt-2-cafe.png" alt="" width="64" height="102">
+        </div>
+        <p class="small muted">Six fictional receipts dated November 2026: press <b>Play</b> or <b>Load receipts only</b> above, or drop up to 30 receipt photos here.</p>
+      </div>
+      <ul class="rlist" id="receipt-rows" aria-label="Receipts in this claim"></ul>
+      <div class="claim-foot no-print" id="claim-foot">
+        <label for="files" class="btn add-photos" id="add-photos">+ Photos</label>
+        <input id="files" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" multiple>
+        <span class="drop-hint small muted" id="drop">or drop them here</span>
+        <button type="button" class="btn fin" id="finalize">Finalise…</button>
+      </div>
+      <p id="status" class="status-line" role="status" aria-live="polite"></p>
+      <p class="disclaimer" id="disclaimer">Format and consistency checks only. Not a ZATCA validation and not tax advice.</p>
+    </section>
+
+    <section class="panel focus" id="focus" aria-labelledby="focus-h">
+      <div class="ph"><h2 id="focus-h">Receipt</h2><span class="meta mono" id="focus-meta"></span>
+        <span class="receipt-nav"><button type="button" id="focus-prev" aria-label="Previous receipt" hidden>‹</button><button type="button" id="focus-next" aria-label="Next receipt" hidden>›</button></span></div>
+      <div class="edit-bar" id="focus-edit" hidden></div>
+      <div class="stage" id="focus-stage"></div>
+    </section>
+
+    <section class="panel relay" id="relay" aria-labelledby="relay-h">
+      <div class="ph"><h2 id="relay-h">Agent relay · last question</h2><span class="meta relay-meta" aria-live="polite"></span></div>
+      <div class="lanes" aria-hidden="true">
+        <div class="lane-h d"><span class="n">Claim Desk</span><span class="o" id="lane-desk-origin">this site</span></div>
+        <div class="gate-h"><svg width="26" height="34" viewBox="0 0 26 34"><rect x="2" y="4" width="4" height="30" rx="1.5" fill="#B86E00"/><rect x="20" y="4" width="4" height="30" rx="1.5" fill="#B86E00"/><path d="M6 12h14M6 18h14" stroke="#E9B45C" stroke-width="2.5"/><circle cx="13" cy="4" r="3.5" fill="#B86E00"/></svg></div>
+        <div class="lane-h p"><span class="n">QR Receipt Check</span><span class="o" id="lane-peer-origin">another site</span></div>
+      </div>
+      <ol class="track empty" aria-label="What happened, in order"></ol>
+      <div class="relay-foot">
+        <div class="sugg" id="demo-chips" role="group" aria-label="Scripted questions"></div>
+        <p class="model-line small" id="model-line"></p>
+      </div>
+    </section>
+
+    <section id="assistant" class="panel assistant" aria-labelledby="assistant-heading">
+      <div class="ph"><h2 id="assistant-heading">Conversation</h2><span class="meta" id="assistant-meta">the real chat; the relay above draws it</span></div>
+      <p id="assistant-status" class="small assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. Everything on this page works without it.</p>
       <div id="agent-app">
         <div data-ns-slot="header"></div>
         <div class="assistant-panels">
           <div data-ns-slot="chat"></div>
           <div data-ns-slot="agents"></div>
         </div>
-        <div data-ns-slot="settings"></div>
+        <div class="settings-wrap" id="settings-wrap" hidden>
+          <p class="small settings-intro">Your own model: <b>Connect with OpenRouter</b> is free (no card, about 50 requests a day). The site never pays for AI; your messages and the claim data the assistant reads go to the provider you choose.</p>
+          <div data-ns-slot="settings"></div>
+        </div>
       </div>
     </section>
   </main>
+
+  <section class="how" id="how" aria-labelledby="how-h">
+    <h2 id="how-h">How it works</h2>
+    <ol>
+      <li><b class="d">Claim Desk</b> (this site) reads each receipt's QR in your browser and checks it by code: no AI, nothing uploaded.</li>
+      <li>Its assistant can ask <b class="p">QR Receipt Check</b>, another website, through that site's own published agent. The other agent is loaded by URL and runs in your tab.</li>
+      <li><b class="g">You approve every hand-off</b>: the gate shows exactly what crosses (one receipt's QR text and the question) and what stays (your name, ID, key, the other receipts). Every change to the claim asks you first.</li>
+      <li><b>Demo · no key</b> uses a scripted model, labelled as such: the words are scripted, the consent, the other site and its checks are real. <b>My model</b> uses your own key (OpenRouter has a free model).</li>
+    </ol>
+  </section>
   <footer class="site">
-    <p>Checks by qrcheck-lib v<span id="lib-version">?</span> (the same library QR Receipt Check publishes). Policy: <a href="expense-policy.json">expense-policy.json</a> (fictional company). Public agent files: <a href="agent-manifest.json">agent-manifest.json</a>, <a href="claim_desk.network.json">network</a>, <a href="links.json">links.json</a>. Open source: <a href="LICENSE.txt">MIT</a>; the vendored agent runtime and jsQR are Apache-2.0 (<a href="THIRD-PARTY-NOTICES.md">notices</a>).</p>
+    <p>Checks by qrcheck-lib v<span id="lib-version">?</span> (the same library QR Receipt Check publishes). Policy: <a href="expense-policy.json">expense-policy.json</a> (fictional company). Public agent files: <a href="agent-manifest.json">agent-manifest.json</a>, <a href="claim_desk.network.json">network</a>, <a href="links.json">links.json</a>. <a href="conformance.html">Spec conformance and self-test</a>. Open source: <a href="LICENSE.txt">MIT</a>; the vendored agent runtime and jsQR are Apache-2.0 (<a href="THIRD-PARTY-NOTICES.md">notices</a>).</p>
   </footer>
 </body>
 </html>

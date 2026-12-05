@@ -7,6 +7,11 @@ import { el, verdictBadge, clear, append } from "./render.js";
 
 const EXAMPLE = "AR9EZXNlcnQgTGFyayBGdWVsIFN0YXRpb24gKGRlbW8pAg8zMTExMTExMTExMDAwMDMDFDIwMjYtMTEtMjBUMDg6MTU6MDBaBAYxMTUuMDAFBTE1LjAw";
 const page = CheckerPage.page;
+const VERDICT_SENTENCE = {
+  Pass: "Every format and consistency check passed.",
+  Warning: "Readable, with a point to look at.",
+  Fail: "At least one check failed.",
+};
 const $ = (id) => document.getElementById(id);
 
 function receiptCard(f) {
@@ -28,14 +33,15 @@ function renderResults() {
     const readable = r.verdict !== "Unreadable";
     const problems = r.checks.filter((c) => c.status === "fail" || c.status === "warning").length;
     append(area,
-      el("div", { class: `verdict-banner verdict v-${r.verdict.toLowerCase()}` },
+      el("div", { class: `verdict-banner v-${r.verdict.toLowerCase()}` },
         verdictBadge(r.verdict),
-        el("span", { text: readable ? `${r.source} · ${plural(r.checks.length, "check")}, ${plural(problems, "problem")}` : `${r.source} · ${r.checks[0]?.message ?? ""}` })),
+        el("span", { class: "vb-text", text: readable ? `${r.source} · ${plural(r.checks.length, "check")}, ${plural(problems, "problem")}. ${VERDICT_SENTENCE[r.verdict] || ""}` : `${r.source} · ${r.checks[0]?.message ?? ""}` })),
+      el("div", { class: "result-body" },
       readable ? receiptCard(fields) : null,
       el("div", { class: "tablewrap" }, el("table", { class: "data" },
         el("caption", { class: "skip", text: "Checks" }),
         el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Check" }), el("th", { scope: "col", text: "Status" }), el("th", { scope: "col", text: "Message" }))),
-        el("tbody", {}, ...r.checks.map((c) => el("tr", {}, el("td", { class: "mono", text: c.id }), el("td", {}, verdictBadge(c.status)), el("td", { dir: "auto", text: c.message })))))),
+        el("tbody", {}, ...r.checks.map((c) => el("tr", {}, el("td", { class: "mono", text: c.id }), el("td", {}, verdictBadge(c.status)), el("td", { dir: "auto", text: c.message }))))))),
     );
   }
   $("status").textContent = page.results.length === 1
@@ -69,8 +75,18 @@ function start() {
   $("lib-version").textContent = LIB_VERSION;
   $("disclaimer").textContent = DISCLAIMER;
   $("check-btn").addEventListener("click", runCheck);
-  $("use-example").addEventListener("click", () => { $("qr-text").value = EXAMPLE; $("qr-text").focus(); });
-  $("file").addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) checkFile(f); });
+  // UI-REVIEW-2 problem 9: the example runs the check, so the result shows at once.
+  $("use-example").addEventListener("click", () => {
+    $("qr-text").value = EXAMPLE;
+    runCheck();
+    $("results").scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  });
+  for (const id of ["file", "camera"]) {
+    $(id).addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) checkFile(f); e.target.value = ""; });
+  }
+  // "Scan with camera" is for phones and tablets; a desktop file picker would only repeat "Choose a photo".
+  const touch = window.matchMedia?.("(pointer: coarse)").matches;
+  if (!touch) $("camera-label").hidden = $("camera-note").hidden = true;
   const drop = $("drop");
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
@@ -80,6 +96,9 @@ function start() {
     const f = e.dataTransfer?.files?.[0];
     if (f) checkFile(f);
   });
+  const openCall = () => { const d = $("call").querySelector("details"); if (d) d.open = true; };
+  document.querySelector('a[href="#call"]')?.addEventListener("click", openCall);
+  if (location.hash === "#call") openCall();
   const base = new URL("./", document.baseURI);
   const networkUrl = new URL("ksa_invoice_qr_check", base).href;
   $("network-url").textContent = networkUrl;

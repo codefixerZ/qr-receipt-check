@@ -21,6 +21,8 @@ button.addEventListener("click", async () => {
     }
     const passed = results.filter((r) => r.ok).length;
     status.textContent = `Self-test finished: ${passed} of ${results.length} stopped as the spec requires.`;
+    const badge = document.getElementById("selftest-badge");
+    if (badge) badge.textContent = `Self-test: ${passed}/${results.length} stopped as required`;
   } catch (error) {
     status.textContent = `The self-test could not run: ${error.message}`;
   } finally {

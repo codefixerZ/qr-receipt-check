@@ -18,6 +18,11 @@
 export const PEER_FETCH_TIMEOUT_MS = 30000;
 
 export const STEP_LIMIT_TEXT = "I stopped at my step limit before I could finish an answer. Nothing more will run for this message; if you confirmed a change, check the page. Try asking again, more simply.";
+export const DEMO_STATUS_TEXT = "Demo · no key: a script plays the AI model, so the answers are worded in advance. The consent card, the visit to QR Receipt Check and its checks are real. To ask anything, choose My model at the top.";
+/** The runtime's busy text comes from its travel-site template (runtime/ui.js); say what happens here. */
+export const TEMPLATE_STATUS = Object.freeze({ "Planning your trip…": "Working on your question…", "Done — see your answer on the left.": "Done: the answer is in the chat." });
+export const UNTRUSTED_CLICK_TEXT = "Ignored a click on the consent card that did not come from the visitor.";
+export const DEMO_BADGE_TEXT = "Demo · scripted model, no key";
 export const EMPTY_ANSWER_TEXT = "The AI model returned an empty answer. Try asking again, or choose another model in AI model settings.";
 
 export class AssistantMount {
@@ -50,16 +55,20 @@ export class AssistantMount {
       this.defaultReview = engine.onActionConfirm;
       engine.onActionConfirm = this.review.bind(this);
       this.defaultConsent = engine.onConsent;
-      engine.onConsent = this.consent.bind(this);
+      this.boundConsent = this.consent.bind(this);
+      engine.onConsent = this.boundConsent;
+      this.guardConsentClicks();
       if (typeof this.config.slyData === "function") this.wrapTurns(engine);
-      AssistantMount.wrapStepLimit(engine);
+      AssistantMount.wrapStepLimit(engine, (text) => this.config.onAnswer?.(text));
+      AssistantMount.fixTemplateCopy();
       AssistantMount.polishSettings();
       this.watchProviderErrors();
       AssistantMount.forgetTabKeyOnDelete(engine);
       const needsKey = !engine.mockLLM && (!engine.byokKey || engine.byokKey === "demo");
-      status.textContent = needsKey
+      status.textContent = engine.mockLLM ? DEMO_STATUS_TEXT : needsKey
         ? "The assistant needs an AI model. Add one in AI model settings below (free options are listed there). Everything else on this page works without it."
         : "Assistant connected to this page.";
+      if (engine.mockLLM) AssistantMount.labelDemoBadge();
       if (!needsKey) this.greet();
       else AssistantMount.freeFirstSetupMessage();
       return engine;
@@ -88,7 +97,7 @@ export class AssistantMount {
    * QA-07: when an agent uses up max_steps the runtime returns an empty answer and the chat
    * shows nothing. Replace an empty, presentation-free answer with a plain message.
    */
-  static wrapStepLimit(engine) {
+  static wrapStepLimit(engine, onAnswer = null) {
     const original = engine.runTurn.bind(engine);
     engine.runTurn = async (...args) => {
       const from = engine.trace?.events?.length ?? 0;
@@ -96,8 +105,85 @@ export class AssistantMount {
       if (result && !String(result.text ?? "").trim() && !result.presentation) {
         result.text = AssistantMount.hitStepLimit(engine, from) ? STEP_LIMIT_TEXT : EMPTY_ANSWER_TEXT;
       }
+      try {
+        if (result) onAnswer?.(String(result.text ?? ""));
+      } catch (error) {
+        console.error("Answer hook failed", error);
+      }
       return result;
     };
+  }
+
+  /**
+   * True only in a browser page whose runtime consent card is in place and wrapped by this
+   * mount. A bare Engine allows every peer when it has no onConsent hook (headless), so
+   * nothing that drives the chat may run without this.
+   */
+  consentHookInstalled() {
+    return !!(this.engine && typeof this.defaultConsent === "function" && this.engine.onConsent === this.boundConsent
+      && typeof document !== "undefined" && document.querySelector("#ns-msgs"));
+  }
+
+  /**
+   * Whether a click may answer the consent card: only one the browser marks as the
+   * visitor's own (isTrusted), or one this page forwards from such a click.
+   */
+  static consentClickAllowed(event, forwarding = false) {
+    return !!(event && (event.isTrusted === true || forwarding === true));
+  }
+
+  /**
+   * Stop scripted clicks on the runtime's consent buttons (capture phase, before the
+   * runtime's own listener). A real click, or the relay's buttons forwarding a real
+   * click, still goes through.
+   */
+  guardConsentClicks() {
+    if (typeof document === "undefined" || this.consentGuard) return;
+    this.consentGuard = (event) => {
+      if (!event.target?.closest?.(".ns-consent-actions button")) return;
+      if (AssistantMount.consentClickAllowed(event, this.forwarding)) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      console.warn(UNTRUSTED_CLICK_TEXT);
+    };
+    document.addEventListener("click", this.consentGuard, true);
+  }
+
+  /**
+   * Answer the waiting consent card from another control on the page (the relay's gate).
+   * Only for a real click: the decision still goes through the runtime card's own button.
+   *
+   * :param decision: "allow" | "always" | "decline".
+   * :param event: The click event on the page's control.
+   * :return: True when the card was answered.
+   */
+  answerConsent(decision, event) {
+    if (!AssistantMount.consentClickAllowed(event)) return false;
+    if (!["allow", "always", "decline"].includes(decision)) return false;
+    const cards = document.querySelectorAll("#ns-msgs .ns-consent .ns-consent-actions");
+    const button = cards[cards.length - 1]?.querySelector(`button[data-d="${decision}"]`);
+    if (!button) return false;
+    this.forwarding = true;
+    try {
+      button.click();
+    } finally {
+      this.forwarding = false;
+    }
+    return true;
+  }
+
+  /** Replace the runtime's leftover template status text (UI-REVIEW-2 problem 10). */
+  static fixTemplateCopy() {
+    const root = document.querySelector("#agent-app");
+    if (!root || typeof MutationObserver !== "function") return;
+    const fix = () => {
+      for (const node of root.querySelectorAll("#ns-status-text, .ns-turn-status-text")) {
+        const better = TEMPLATE_STATUS[node.textContent];
+        if (better) node.textContent = better;
+      }
+    };
+    fix();
+    new MutationObserver(fix).observe(root, { childList: true, subtree: true, characterData: true });
   }
 
   /**
@@ -221,11 +307,14 @@ export class AssistantMount {
     if (own && Object.hasOwn(dialogs, items[0].action)) {
       const content = this.dialogContent(items[0]);
       if (content.refusal) throw new Error(content.refusal);
+      this.config.onReviewAsked?.(items);
       confirmed = await new Promise((resolve) => AssistantMount.openDialog(content, resolve));
     } else {
+      this.config.onReviewAsked?.(items);
       confirmed = await this.defaultReview(items);
     }
-    AssistantMount.keepFocusInChat();
+    this.config.onReviewDecided?.(confirmed);
+    this.afterDecision();
     return confirmed;
   }
 
@@ -248,19 +337,47 @@ export class AssistantMount {
 
   async consent(info) {
     const answer = this.defaultConsent(info);
-    AssistantMount.focusConsentCard();
+    AssistantMount.labelConsentCard();
+    if (this.config.onConsentAsked) this.config.onConsentAsked(info);
+    else AssistantMount.focusConsentCard();
     const decision = await answer;
-    AssistantMount.keepFocusInChat();
+    this.config.onConsentDecided?.(info, decision);
+    this.afterDecision();
     return decision;
   }
 
-  static focusConsentCard() {
+  /**
+   * The runtime's header badge says "MOCK LLM" for the scripted demo router, and rewrites it
+   * after every model call. Keep it labelled in this site's words (still saying "scripted").
+   */
+  static labelDemoBadge() {
+    const root = document.querySelector("#agent-app");
+    if (!root || typeof MutationObserver !== "function") return;
+    const relabel = () => {
+      const badge = root.querySelector(".ns-llmbadge.mock");
+      if (badge && badge.textContent !== DEMO_BADGE_TEXT) {
+        badge.textContent = DEMO_BADGE_TEXT;
+        badge.title = "No AI model and no key: a script answers in this tab. Consent, the other site and its checks are real.";
+      }
+    };
+    relabel();
+    new MutationObserver(relabel).observe(root, { childList: true, subtree: true, characterData: true });
+  }
+
+  /** Give the runtime's latest consent card a role and a name. */
+  static labelConsentCard() {
     const cards = document.querySelectorAll("#ns-msgs .ns-consent");
     const card = cards[cards.length - 1];
     const title = card ? card.querySelector(".ns-consent-title") : null;
-    if (!title) return;
+    if (!title) return null;
     card.setAttribute("role", "group");
     card.setAttribute("aria-label", title.textContent);
+    return title;
+  }
+
+  static focusConsentCard() {
+    const title = AssistantMount.labelConsentCard();
+    if (!title) return;
     const active = document.activeElement;
     if (active && active !== document.body && !active.closest("#agent-app")) return;
     title.tabIndex = -1;
@@ -302,7 +419,8 @@ export class AssistantMount {
     exact.append(exactLabel, exactText);
     const confirmButton = document.createElement("button");
     confirmButton.textContent = content.confirm;
-    confirmButton.addEventListener("click", () => dialog.close("confirm"));
+    // Only the visitor confirms: a scripted click (isTrusted false) does nothing.
+    confirmButton.addEventListener("click", (event) => { if (event.isTrusted) dialog.close("confirm"); });
     const declineButton = document.createElement("button");
     declineButton.className = "assistant-decline";
     declineButton.textContent = content.decline;
@@ -315,6 +433,12 @@ export class AssistantMount {
     document.body.append(dialog);
     dialog.showModal();
     heading.focus();
+  }
+
+  /** Where focus goes after a dialog or consent decision: the page's choice, else the chat box. */
+  afterDecision() {
+    if (typeof this.config.focusAfterDecision === "function") this.config.focusAfterDecision();
+    else AssistantMount.keepFocusInChat();
   }
 
   static keepFocusInChat() {

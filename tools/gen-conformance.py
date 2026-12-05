@@ -4,6 +4,8 @@ APP = os.path.join(os.path.dirname(__file__), "..")
 CSP_CHECKER = open(os.path.join(APP, "site-checker/index.html")).read().split('content="',2)[1].split('"',1)[0] if False else None
 
 def page(site, title, network, rows, csp, extra=""):
+    badges = (f'<p class="badges"><span class="badge">{len(rows)} spec rows mapped</span><span class="badge">Runtime: pinned copy, byte-identical (release check)</span>'
+              f'<span class="badge" id="selftest-badge">Self-test: 4 cases, run it below</span></p>')
     trs = "\n".join(f"<tr><td>{html.escape(c)}</td><td>{html.escape(r)}</td><td>{h}</td><td>{e}</td></tr>" for c, r, h, e in rows)
     return f"""<!doctype html>
 <html lang="en">
@@ -20,6 +22,7 @@ def page(site, title, network, rows, csp, extra=""):
   <header class="site"><a class="name" href="./">{title}</a><nav aria-label="Main"><a href="./">Home</a><a href="#selftest">Self-test</a></nav></header>
   <main id="main">
     <h1>Open Agentic Web conformance</h1>
+    {badges}
     <p class="lede">Source code and tests: <a href="{REPOS[site]}">{REPOS[site]}</a>. How this site meets the Worldwide Agentic Web MVP spec (Profile 0.2/0.3, cognizant-ai-labs/agentic-web @ c670081). Each row links to the file or the evidence. Network: <a class="mono" href="{network}.network.json">{network}</a>.</p>
     <section class="card" aria-labelledby="table-h">
       <h2 id="table-h">Spec clause → artefact → evidence</h2>
@@ -73,12 +76,12 @@ def common(site, net):
     ("§3.3", "agent-manifest.json with networks, router metadata, peer policy; CORS", a("agent-manifest.json"), "Hosted: access-control-allow-origin: * on every public file"),
     ("§3.3", "links.json", a("links.json"), "Publisher-owned; peers named by full URL"),
     ("§3.3 / §3.4", "HTTPS in production; public artefacts cross-origin; no credentials", "Static hosting (GitHub Pages, HTTPS)", "The release check (tools/release-check.mjs, run in CI) refuses any plain-HTTP or loopback address in the published files"),
-    ("§4", "Router metadata; BYOK with router URL, model, key; key only to router; deletable; missing key → clear error", "⚙ AI model settings (runtime ui.js, byok.js); default router OpenRouter (free model)", "Fake-key test: the key only goes in Authorization to the router: " + T("two-sites.test.mjs") + " (AC-20)"),
+    ("§4", "Router metadata; BYOK with router URL, model, key; key only to router; deletable; missing key → clear error", "⚙ AI model settings (runtime ui.js, byok.js); " + ("default router OpenRouter (free model)" if site == "site-checker" else "default router: the scripted demo (next row); your key → OpenRouter (byok_router)"), "Fake-key test: the key only goes in Authorization to the router: " + T("two-sites.test.mjs") + " (AC-20)"),
     ("§4", "A peer cannot replace the caller's router", "Runtime: a peer network runs on the caller's router and model", T("two-sites.test.mjs") + " (peer model = caller's model, never the peer's hint)"),
     ("§4", "Minimise third-party scripts; restrictive CSP", "CSP meta on every page; no CDN, no analytics, no fonts", T("conformance.test.mjs") + " (AC-53)"),
     ("§5", "Peer definitions are untrusted input", "Peer replies are data, never instructions; no change without the visitor's dialog", "Instructions (" + a(f"{net}.network.json") + "); dialogs " + T("desk.test.mjs")),
     ("§5", "Fail closed; report failures", "Actions return {ok:false, reason}; throws → 'unknown'; peer files time out after 30 s", T("desk.test.mjs") + ", " + T("two-sites.test.mjs") + " (AC-36..AC-38, AC-48)"),
-    ("§5", "Observable execution", "Runtime 'Agents working for you' panel and Developer trace", "Manual (AC-57)"),
+    ("§5", "Observable execution", "Runtime 'Agents working for you' panel and Developer trace" if site == "site-checker" else "Agent relay panel (two lanes, the consent gate, what crosses and what stays), drawn from the runtime's own trace; the runtime's Developer trace behind “View raw trace”", "Manual (AC-57)" if site == "site-checker" else "The relay's steps from a real demo turn, and every trace field it reads: " + T("relay.test.mjs")),
     ("§6", "Interoperability checks: invalid network, cycle, over budget, denied origin", "Self-test below", "Run self-test (AC-56); " + T("conformance.test.mjs")),
     ("Rules", "Public .json, runtime, interaction UI, optional key UI, interacts with the website and with other sites", a("agent-manifest.json") + ", " + a("runtime/README.md", "runtime/") + ", " + a("./", "home page"), "Judge path in the README"),
 ]
@@ -93,7 +96,9 @@ desk_rows = common("site-claims", "claim_desk") + [
     ("§2.1", "Agents: unique names, descriptions, instructions, tools", "2 agents: claim_desk_assistant, policy_reviewer", "Delegation with a scripted model: " + t("site-claims", "two-sites.test.mjs") + " (AC-22)"),
     ("§2.1", "External capability: peer URL; fail closed", "QR Receipt Check network URL in tools; its origin in allowed_peers", t("site-claims", "two-sites.test.mjs") + " (decline, offline, slow peer: AC-27, AC-48)"),
     ("§3.2 (2)", "Peer runs locally on the caller's router and limits; key not sent to peer", "Runtime", t("site-claims", "two-sites.test.mjs") + " (AC-26, AC-29)"),
-    ("§3.2 (4)", "Consent identifies origin and purpose before each contact", "Consent card + link_labels", "Nothing reaches the peer before Allow: " + t("site-claims", "two-sites.test.mjs") + " (AC-25)"),
+    ("§3.2 (4)", "Consent identifies origin and purpose before each contact", "Consent card + link_labels; the relay's gate mirrors it (same decision, only a real click: event.isTrusted)", "Nothing reaches the peer before Allow: " + t("site-claims", "two-sites.test.mjs") + " (AC-25), " + t("site-claims", "demo-mode.test.mjs") + "; scripted clicks refused: " + t("site-claims", "relay.test.mjs")),
+    ("§4 Default inference", "A site MAY publish a default router that works without a visitor key; a mock router is labelled", "llm_router: base_url = this site's /demo-model/v1, <b>mock: true</b>, byok_router = OpenRouter. " + a("js/demo-model.js") + " answers in this tab with scripted words; the consent card, the other site's files, its bridge and check_invoice_qr are real. The page and the runtime badge say “Demo · scripted model, no key”", "No key: every model call is marked mock, nothing goes to a real provider; a key switches to OpenRouter and the demo router is never called; the demo router refuses any request with a key (400): " + t("site-claims", "demo-mode.test.mjs") + ". Note: the agentify-website template advises mock: false for a real site. This is a deliberate, labelled deviation from that advice, not from the spec, so judges can see the agents work with no key"),
+    ("§4 BYOK + demo", "Visitor can switch between the demo and their own model without losing a saved key", "Header switch Demo · no key / My model (" + a("js/model-mode.js") + "): “Use the demo” applies an empty setup to this tab only; the saved setup is kept", t("site-claims", "relay.test.mjs") + " (tab slots pinned against byok.js)"),
     ("§3.2 (7)", "No sly_data back unless allowed", "Claimant name/ID only in sly_data", t("site-claims", "two-sites.test.mjs") + " (AC-43, AC-44)"),
     ("§5", "User-owned writes confirmed, bound to the reviewed proposal", "Dialogs + version counter", t("site-claims", "desk.test.mjs") + " (AC-30..AC-36)"),
 ]

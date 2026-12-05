@@ -36,6 +36,9 @@ swap("site-claims/index.html", replaceOrigins);
 swap("site-claims/agent-manifest.json", (t) => {
   const m = JSON.parse(t);
   m.allowed_peers = [to.checkerOrigin];
+  // "Demo · no key": the default router is the scripted model in this tab (shared/demo-model.js),
+  // marked mock; a visitor key switches the runtime to byok_router.
+  m.llm_router = { base_url: `${to.claimsOrigin}/demo-model/v1`, mock: true, byok_router: "https://openrouter.ai/api/v1" };
   return JSON.stringify(m, null, 2) + "\n";
 });
 
