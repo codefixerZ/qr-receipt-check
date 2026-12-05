@@ -172,6 +172,24 @@ export class AssistantMount {
     return true;
   }
 
+  /**
+   * Take back an "Always allow": the runtime keeps it in engine.consent (per host, until
+   * reload) and then crosses without asking. Deleting it makes the next hand-off ask again.
+   *
+   * :return: True when a standing permission was removed.
+   */
+  static revokeAlways(engine, host) {
+    const map = engine?.consent;
+    if (!map || typeof map.get !== "function" || map.get(host) !== "always") return false;
+    map.delete(host);
+    return true;
+  }
+
+  /** True when the visitor chose "Always allow" for this host earlier in this page. */
+  static hasAlways(engine, host) {
+    return engine?.consent?.get?.(host) === "always";
+  }
+
   /** Replace the runtime's leftover template status text (UI-REVIEW-2 problem 10). */
   static fixTemplateCopy() {
     const root = document.querySelector("#agent-app");

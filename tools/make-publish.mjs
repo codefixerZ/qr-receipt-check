@@ -15,7 +15,9 @@ const REPOS = [
   { repo: "claim-desk-demo.github.io", owner: "claim-desk-demo", site: "site-claims", url: "https://claim-desk-demo.github.io/", license: "LICENSE-codefixerZ" },
 ];
 const COPY = ["shared", "site-checker", "site-claims", "tests", "tools", "README.md", "THIRD-PARTY-NOTICES.md", ".gitignore"];
-const SKIP = (src) => /node_modules|[\\/]publish([\\/]|$)|\.DS_Store$/.test(src);
+// Skip the generated trees themselves (root publish/ only: tools/publish/ holds the templates and ships).
+const PUBLISH_ROOT = path.join(APP, "publish");
+const SKIP = (src) => /node_modules|\.DS_Store$/.test(src) || path.resolve(src) === PUBLISH_ROOT || path.resolve(src).startsWith(PUBLISH_ROOT + path.sep);
 
 function run(cmd, args, cwd) {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });

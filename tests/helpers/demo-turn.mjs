@@ -12,7 +12,8 @@ export const SLY = { claimant_name: "Test Person", employee_id: "E-0001" };
 /**
  * :param message: The visitor's question ("" boots only).
  * :param options: {consent: "allow"|"always"|"decline", confirm: bool, byokKey,
- *   onConsentAsked(info), onConsentDecided(info, decision), onReview(items), onReviewed(ok), onTrace(event)}.
+ *   onConsentAsked(info), onConsentDecided(info, decision), onReview(items), onReviewed(ok), onTrace(event),
+ *   more: [{message, before(engine)}] further turns on the same engine}.
  * :return: {setup, result, error, cards, calls, engine, trace}.
  */
 export async function demoTurn(message, options = {}) {
@@ -26,6 +27,7 @@ export async function demoTurn(message, options = {}) {
   const remove = installDemoRouter(DEMO, { onCall: (c) => calls.push(c) });
   let engine;
   let result = null;
+  const results = [];
   let error = null;
   try {
     engine = new Engine({ originUrl: CLAIMS, byokKey });
@@ -45,6 +47,11 @@ export async function demoTurn(message, options = {}) {
     const scope = { base: engine.top.base, network: engine.top.network.name };
     for (const def of siteActions.definitions()) engine.actions.register(scope, def);
     if (message) result = await engine.runTurn(message, { slyData: SLY });
+    // Later turns on the same engine (so a standing "Always allow" carries over).
+    for (const next of options.more || []) {
+      await next.before?.(engine);
+      results.push(await engine.runTurn(next.message, { slyData: SLY }));
+    }
   } catch (err) {
     error = err;
   } finally {
@@ -53,5 +60,5 @@ export async function demoTurn(message, options = {}) {
     if (savedLocation === undefined) delete globalThis.location;
     else globalThis.location = savedLocation;
   }
-  return { setup, result, error, cards, calls, engine, trace: engine?.trace.events || [] };
+  return { setup, result, results, error, cards, calls, engine, trace: engine?.trace.events || [] };
 }

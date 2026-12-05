@@ -1,0 +1,31 @@
+# Manual smoke test of both live sites: check_partner.mjs both ways and CORS/MIME headers
+# on every public file. Run it after both sites are deployed (Actions → Live smoke test).
+name: Live smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AGENTIC_WEB_REPO: .spec/agentic-web
+  SPEC_COMMIT: c670081c4b15610d68901e3ff648e5ae03ad7e6f
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: cognizant-ai-labs/agentic-web
+          ref: ${{ env.SPEC_COMMIT }}
+          path: .spec/agentic-web
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/cross-origin-check.mjs --target production

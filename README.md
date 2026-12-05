@@ -29,7 +29,7 @@ tour questions; for anything else it points you to your own model.
 - **Connect with OpenRouter** (free model `google/gemma-4-31b-it:free`, no card, about 50 requests a day).
 - A Google AI Studio free-tier key.
 - A Groq free-tier key. Groq's 8K tokens/minute limit is below one QR-checker question (about 10K tokens across 4 calls), so expect a rate-limit message on that step.
-- No AI at all: every check, the table, exclusions, finalising and the CSV work without a model.
+- No AI at all: every check, the receipt list, exclusions, finalising and the CSV work without a model.
 
 ## Live sites and network URLs
 
@@ -152,7 +152,7 @@ before anything is sent.
   - With no consent hook, a bare runtime Engine allows every peer (headless default). The page's Play driver refuses to run unless the runtime's own consent card is in place and wrapped by this page.
   - When an agent uses up its steps, the runtime returns an empty answer. We show "I stopped at my step limit…" instead.
   - The runtime sets no timeout on a partner's files. We limit fetches to other sites to 30 s, so a partner that never answers fails the call instead of hanging the chat. A partner that sends headers and then stalls its body is not covered.
-  - The consent card shows only the first 140 characters of a request. **Always allow** covers that host until you reload.
+  - The consent card shows only the first 140 characters of a request. **Always allow** covers that host until you reload. The relay still draws every later crossing, as "Allowed earlier (Always allow, until reload)" with what crossed and what stayed, and its **Revoke** link takes the permission back (the next hand-off asks again).
   - Every agent is offered every website tool, so `policy_reviewer` is offered the three changing actions too. Its instructions say reads only. The confirmation dialog stays the hard stop for any change.
   - On `localhost`/`127.0.0.1` only, the runtime copies the saved key into a cookie for that host. Use a fake or low-limit key for local tests.
 - QR Receipt Check runs on `codefixerz.github.io`, an origin shared with any other GitHub Pages site of that account. A key saved in its chat is readable by those sites, so that account hosts no other Pages sites.

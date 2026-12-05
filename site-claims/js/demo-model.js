@@ -80,7 +80,7 @@ export function decide(call) {
         return { tool: PEER_TOOL, args: { request: `Explain warning C08 for this QR: ${r.qr_base64}` } };
       }
       const raw = String(call.results[1]);
-      if (/^The user declined/.test(raw)) return { text: `You declined, so QR Receipt Check was not contacted and received nothing. This page's own check of receipt 3 still shows its C08 finding in the table.${NOTE}` };
+      if (/^The user declined/.test(raw)) return { text: `You declined, so QR Receipt Check was not contacted and received nothing. This page's own check of receipt ${id} still stands: its notes are in the receipt view.${NOTE}` };
       if (/^(Error|Skipped)/.test(raw)) return { text: `I could not get an answer from QR Receipt Check: ${raw.slice(0, 200)}${NOTE}` };
       const peer = parse(raw);
       return { text: `QR Receipt Check answered:\n\n${peer?.text ?? raw}${NOTE}` };

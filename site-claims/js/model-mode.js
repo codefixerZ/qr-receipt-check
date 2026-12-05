@@ -10,6 +10,8 @@
 
 /** The runtime's per-tab setup slots (runtime/byok.js). The router slot marks "applied in this tab". */
 export const TAB_SLOTS = Object.freeze({ router: "nsweb-byok-router", key: "nsweb-byok-tab-key", model: "nsweb-byok-model" });
+/** The runtime's older per-tab key slot with no router (runtime/byok.js, LOOSE_KEY_ITEM). */
+export const LOOSE_KEY_SLOT = "nsweb-byok-key";
 /** This site's own flag: the tab chose the demo over a saved setup. */
 export const DEMO_FLAG = "claimDesk.demoOverride";
 /** The runtime's saved profiles (localStorage), read only to name the saved setup. */
@@ -46,6 +48,9 @@ export function useDemoInThisTab(session = storage("sessionStorage")) {
     session.setItem(TAB_SLOTS.router, "");
     session.setItem(TAB_SLOTS.key, "");
     session.setItem(TAB_SLOTS.model, "");
+    // A key held only in this tab is removed with it (the dialog says so first, QA S-06); a
+    // saved setup in localStorage is never touched.
+    session.removeItem(LOOSE_KEY_SLOT);
     session.setItem(DEMO_FLAG, "1");
     return true;
   } catch {

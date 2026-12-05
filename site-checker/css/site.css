@@ -251,7 +251,7 @@ main.work { max-width: 1440px; margin: 0 auto; padding: 0 32px 24px; display: gr
 .receipt .hl.t-warn { background: rgb(184 110 0 / .14); outline: 1.5px solid var(--gate-line); }
 .receipt .hl.t-fail { background: rgb(180 35 58 / .08); outline: 1.5px dashed #D9A3AD; }
 .receipt .hl.t-policy { outline: 1.5px dashed #B9C6EA; }
-.receipt .fine { font-size: 10px; color: #777; text-align: center; }
+.receipt .fine { font-size: 10px; color: #666; text-align: center; }
 .qr-wrap { position: relative; width: 116px; margin: 12px auto 6px; }
 .qr-crop { width: 116px; height: 116px; background-repeat: no-repeat; background-color: #fff; image-rendering: pixelated; }
 .qr-photo { display: block; width: 116px; height: auto; max-height: 180px; object-fit: contain; }
@@ -259,8 +259,8 @@ main.work { max-width: 1440px; margin: 0 auto; padding: 0 32px 24px; display: gr
 .mk { position: absolute; right: -26px; top: 50%; margin-top: -10px; width: 20px; height: 20px; border-radius: 50%; font: 700 11px/20px var(--sans); text-align: center; color: #fff; font-style: normal; box-shadow: 0 0 0 2px var(--paper); background: #6B7685; }
 .qr-wrap .mk { right: -26px; top: 8px; margin-top: 0; }
 .receipt .t .mk { right: -26px; }
-.mk.t-warn { background: var(--gate); } .mk.t-fail { background: var(--fail); } .mk.t-peer { background: var(--peer); }
-.mk.t-policy { background: var(--desk); } .mk.t-gate { background: var(--gate); } .mk.t-ok, .mk.t-muted { background: #6B7685; }
+.mk.t-warn { background: var(--warn); } .mk.t-fail { background: var(--fail); } .mk.t-peer { background: var(--peer); }
+.mk.t-policy { background: var(--desk); } .mk.t-gate { background: var(--warn); } .mk.t-ok, .mk.t-muted { background: #6B7685; }
 .notes { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .note { display: flex; gap: 10px; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.4; }
 .note .mk { position: static; flex: none; margin-top: 1px; box-shadow: none; }
@@ -350,6 +350,8 @@ main.work { max-width: 1440px; margin: 0 auto; padding: 0 32px 24px; display: gr
 .gate-line > summary .more { color: var(--warn); font-weight: 600; text-decoration: underline; white-space: nowrap; }
 .gate-line[open] > summary .more { text-decoration: none; }
 .gate-line[open] > summary .more::after { content: " ▴"; }
+.track > li.consent .revoke { font-size: 12px; margin: 4px 0 0 20px; color: var(--warn); }
+.track > li.consent .revoked { font-size: 12px; margin: 4px 0 0 20px; color: var(--ink-2); }
 .consent .exact summary { color: var(--warn); font-weight: 600; }
 .consent .exact pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.4 var(--mono); background: #fff; padding: 6px 8px; border-radius: 6px; margin: 4px 0 0; max-height: 8em; overflow: auto; }
 .gate-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -492,6 +494,20 @@ body > dialog button { margin-right: 8px; }
   .assistant-review dd { margin-bottom: 8px; }
   .assistant-review { width: 94%; padding: 18px; }
   #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 320px; }
+}
+
+/* Short laptop screens (1280×720 with browser chrome, QA S-04): the same compact relay, tighter,
+   so a whole turn fits and "You" stays in view. */
+@media (min-width: 761px) and (max-height: 760px) {
+  .ev { padding: 4px 8px; }
+  .ev.k-you .sub, .ev.k-answer .ans-text { -webkit-line-clamp: 2; line-clamp: 2; }
+  .ev.k-you .sub { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  .ev.k-agent .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track { padding: 4px 0 6px; }
+  .relay .lanes { padding-top: 8px; }
+  .lane-h { padding: 4px 10px; }
+  .track > li.consent.state-pending { padding: 7px 10px 8px; }
+  .consent .who { margin-top: 2px; }
 }
 
 /* §3.4: nothing moves under reduced motion. */

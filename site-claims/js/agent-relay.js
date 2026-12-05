@@ -38,7 +38,12 @@ export class AgentRelay {
   constructor(container, options = {}) {
     this.el = container;
     this.options = options;
-    this.model = new RelayModel({ ownHost: options.ownHost, peerName: options.peerName || ((h) => h) });
+    this.model = new RelayModel({
+      ownHost: options.ownHost,
+      peerName: options.peerName || ((h) => h),
+      standingGrant: (host) => !!options.standingGrant?.(host),
+      gateContext: () => ({ stays: options.stays?.() || [], staysShort: options.staysShort?.() || "", receiptForQr: options.receiptForQr || (() => null) }),
+    });
     this.track = container.querySelector(".track");
     this.metaEl = container.querySelector(".relay-meta");
     this.items = new Map();
@@ -214,14 +219,31 @@ export class AgentRelay {
     li.setAttribute("aria-label", `Consent: contact ${c.peerLabel}`);
     if (c.state !== "pending") {
       // Decided: one line (UI-REVIEW-SPLUS-R1 item 3a); the full lists stay one click away.
-      const line = c.state === "declined"
-        ? `✕ Declined · ${waited} · nothing crossed`
-        : `✓ Allowed ${c.state === "always" ? "until reload" : "once"} · ${waited} · ${c.bytes} B crossed${c.staysShort ? ` · ${c.staysShort} stayed` : ""}`;
+      // "standing": no card this time, because the visitor chose Always allow earlier (QA S-01).
+      const crossed = `${c.bytes} B crossed${c.staysShort ? ` · ${c.staysShort} stayed` : ""}`;
+      const line = c.state === "declined" ? `✕ Declined · ${waited} · nothing crossed`
+        : c.state === "standing" ? `✓ Allowed earlier (Always allow, until reload) · ${crossed}`
+          : `✓ Allowed ${c.state === "always" ? "until reload" : "once"} · ${waited} · ${crossed}`;
       li.append(el("details", { class: "gate-line" },
         el("summary", { "aria-label": `${line}. Gate to ${c.peerOrigin}: show what crossed and what stayed` },
           svgIcon(SHIELD),
           el("span", { class: `gate-text ${c.state === "declined" ? "no" : "ok"}` }, line, " ", el("span", { class: "more", "aria-hidden": "true", text: "details" }))),
         cols(), exact()));
+      if (c.state === "always" || c.state === "standing") {
+        // A standing permission can be taken back here; the next hand-off then asks again.
+        li.append(c.revoked
+          ? el("p", { class: "revoked", text: `Always allow revoked: the next hand-off to ${c.peerOrigin} asks you again.` })
+          : el("button", {
+            type: "button", class: "link-button revoke", "aria-label": `Revoke Always allow for ${c.peerOrigin}`,
+            onclick: () => {
+              if (this.options.revoke?.(c.peerOrigin)) {
+                this.model.revoked();
+                this.changed();
+              }
+            },
+            text: "Revoke",
+          }));
+      }
       return;
     }
     li.append(el("div", { class: "hd" },

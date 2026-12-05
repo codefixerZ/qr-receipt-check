@@ -90,8 +90,8 @@ function setUpModeSwitch(engine) {
       title: "Use the scripted demo in this tab?",
       sentence: saved
         ? `Your AI setup “${saved}” stays saved in this browser. This tab uses the scripted demo (no key, no AI) until you choose My model again.`
-        : "This tab will use the scripted demo (no key, no AI). Your key was not saved in this browser, so add it again later in My model.",
-      details: { "Saved AI setup": saved || "none", "This tab": "scripted demo", "Receipts": "the sample receipts reload; others are not kept" },
+        : "This tab will use the scripted demo (no key, no AI). Your key is only in this tab (it was not saved in this browser), so it is removed from this tab now. To use it again, paste it in My model.",
+      details: { "Saved AI setup": saved || "none", "Key in this tab": saved ? "not used while the demo runs" : "removed", "This tab": "scripted demo", "Receipts": "the sample receipts reload; others are not kept" },
       confirm: "Use the demo",
       decline: "Keep my model",
     });
@@ -219,6 +219,12 @@ if (typeof window !== "undefined") {
       },
       receiptForQr: (qr) => DeskPage.page.receipts.find((r) => r.payload === qr)?.id ?? null,
       answerConsent: (decision, event) => mount.answerConsent(decision, event),
+      standingGrant: (host) => AssistantMount.hasAlways(engine, host),
+      revoke: (host) => {
+        const done = AssistantMount.revokeAlways(engine, host);
+        DeskUI.say(done ? `Always allow for ${host} revoked: the next hand-off asks you again.` : `There was no standing permission for ${host}.`);
+        return done;
+      },
       onRefused: (text) => DeskUI.say(text),
       onShowReceipt: (id) => { DeskUI.select(id); DeskUI.ring(id); },
       onChange: (model) => {
@@ -243,6 +249,12 @@ if (typeof window !== "undefined") {
       },
     });
     DeskUI.peerNoteFor = (id) => relay.model.peerNotes.get(id) || null;
+    // A new or own claim starts with an empty relay (ghost lanes), not the last turn.
+    DeskUI.onReset = () => {
+      relay.model.reset();
+      relay.model.peerNotes.clear();
+      relay.changed();
+    };
     relay.attach(engine.trace);
     drawChips = setUpChips(player, engine);
     // The chips follow the chat's busy state (a turn started from the chat box, too).

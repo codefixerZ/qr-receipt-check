@@ -68,9 +68,9 @@ function forgetThumbs() {
  *
  * :param entries: [{file: name, blob, claimed?, category?}].
  */
-async function addFiles(entries, { samples = false } = {}) {
+async function addFiles(entries, { samples = false, replace = false, claimDate } = {}) {
   if (busy) return;
-  if (page.final) {
+  if (page.final && !replace) {
     say("This claim is final. Start a new claim to add receipts.");
     return;
   }
@@ -81,7 +81,7 @@ async function addFiles(entries, { samples = false } = {}) {
     page.setClaimDate(null);
     notes.push("The claim date is now today, because you added your own receipts.");
   }
-  const room = MAX_RECEIPTS - page.receipts.length;
+  const room = replace ? MAX_RECEIPTS : MAX_RECEIPTS - page.receipts.length;
   const accepted = [];
   for (const entry of entries) {
     if (entry.blob.type && !IMAGE_TYPES.test(entry.blob.type)) {
@@ -113,6 +113,14 @@ async function addFiles(entries, { samples = false } = {}) {
     });
     blobs.push(toRead[i].blob);
   }
+  // QA S-05: a replacement swaps the claim only after decoding, in one task, so the page never
+  // shows the empty state in between.
+  if (replace) {
+    forgetThumbs();
+    page.reset({ discardFinal: true });
+    selectedId = null;
+  }
+  if (claimDate !== undefined) page.setClaimDate(claimDate);
   const firstId = page.nextId;
   const result = page.addReceipts(decoded);
   for (let k = 0; k < (result.added || 0); k++) thumbs.set(firstId + k, URL.createObjectURL(blobs[k]));
@@ -126,6 +134,8 @@ async function addFiles(entries, { samples = false } = {}) {
 // A page reload (Demo / My model, or Save and start in AI settings) keeps only the public
 // sample pack for this tab (a flag, no receipt data), so the judge path survives it.
 const SAMPLE_FLAG = "claimDesk.samplePack";
+// page.version right after the sample pack loaded; equal means nobody changed it since.
+let pristineVersion = null;
 function rememberSamples(on) {
   try {
     if (on) sessionStorage.setItem(SAMPLE_FLAG, "1");
@@ -189,8 +199,10 @@ async function loadSamples({ confirm = true } = {}) {
     say("Kept the current claim.");
     return false;
   }
-  say("Loading sample receipts…");
   chooseOwnClaim(false);
+  // The untouched sample pack is already here (pre-loaded): keep it, nothing to redo (QA S-05).
+  if (samplesLoaded() && pristineVersion === page.version && page.receipts.length && !page.final) return true;
+  say("Loading sample receipts…");
   rememberSamples(true);
   try {
     const base = new URL("../samples/", import.meta.url);
@@ -200,14 +212,9 @@ async function loadSamples({ confirm = true } = {}) {
       const blob = await (await fetch(new URL(r.file, base))).blob();
       entries.push({ file: r.file, blob, claimed: r.claimed, category: r.category });
     }
-    if (page.receipts.length) {
-      forgetThumbs();
-      page.reset({ discardFinal: true });
-    }
-    selectedId = null;
     // QA-06: the sample claim has a fixed claim date, so its policy answer never ages.
-    page.setClaimDate(list.claim_date ? Date.parse(`${list.claim_date}T12:00:00Z`) : null);
-    await addFiles(entries, { samples: true });
+    await addFiles(entries, { samples: true, replace: true, claimDate: list.claim_date ? Date.parse(`${list.claim_date}T12:00:00Z`) : null });
+    pristineVersion = page.version;
     return page.receipts.length > 0;
   } catch (error) {
     say(`The sample receipts could not load: ${error.message}`);
@@ -483,7 +490,10 @@ function renderFinal(touched = false) {
       el("a", { class: "btn fin", id: "download-csv", href: csvUrl, download: `${page.final.reference}.csv`, text: "Download CSV" }),
       el("button", { type: "button", class: "btn", onclick: () => window.print(), text: "Print summary" })));
   area.append(box);
-  if (touched) box.scrollIntoView?.({ block: "nearest" });
+  if (touched) {
+    box.scrollIntoView?.({ block: "nearest" });
+    say(`Claim ${page.final.reference} is final. Download the CSV, or print the summary.`);
+  }
 }
 
 function start() {
@@ -504,6 +514,7 @@ function start() {
     forgetThumbs();
     selectedId = null;
     page.reset({ discardFinal: true });
+    DeskUI.onReset?.();
     say("Your own claim: add receipt photos with + Photos, or drop them on this panel. They are read in this tab and never uploaded.");
     $("claim").scrollIntoView?.({ block: "start", behavior: reduceMotion() ? "auto" : "smooth" });
     setTimeout(() => $("add-photos").focus({ preventScroll: true }), 0);
@@ -517,6 +528,7 @@ function start() {
     rememberSamples(false);
     forgetThumbs();
     page.reset({ discardFinal: true });
+    DeskUI.onReset?.();
     say("New claim started.");
   });
   $("finalize").addEventListener("click", finalizeFromButton);

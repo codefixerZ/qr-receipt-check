@@ -12,4 +12,5 @@ node_modules/
 # Local scratch
 /tmp/
 /qa-copy/
-publish/
+# The generated publish trees only (tools/publish/ holds their templates and is tracked).
+/publish/

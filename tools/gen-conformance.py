@@ -15,6 +15,7 @@ def page(site, title, network, rows, csp, extra=""):
   <meta http-equiv="Content-Security-Policy" content="{csp}">
   <title>{title} · Conformance</title>
   <meta name="color-scheme" content="light">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/site.css">
   <script type="module" src="js/conformance.js"></script>
 </head>

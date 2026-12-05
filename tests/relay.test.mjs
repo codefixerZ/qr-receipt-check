@@ -11,8 +11,8 @@ import { demoTurn } from "./helpers/demo-turn.mjs";
 import { NOW } from "../shared/fixtures.mjs";
 
 const { RelayModel, RELAY_TRACE_FIELDS, splitRequest, withoutDemoNote } = await import(path.join(APP, "site-claims/js/relay-model.js"));
-const { notesFor, checkRange, verdictSentence } = await import(path.join(APP, "site-claims/js/receipt-focus.js"));
-const { TAB_SLOTS, PROFILE_STORE, DEMO_FLAG, useDemoInThisTab, leaveDemoInThisTab, demoOverrideActive, savedSetupName } = await import(path.join(APP, "site-claims/js/model-mode.js"));
+const { notesFor, checkRange, verdictSentence, shortFinding, peerWho } = await import(path.join(APP, "site-claims/js/receipt-focus.js"));
+const { TAB_SLOTS, LOOSE_KEY_SLOT, PROFILE_STORE, DEMO_FLAG, useDemoInThisTab, leaveDemoInThisTab, demoOverrideActive, savedSetupName } = await import(path.join(APP, "site-claims/js/model-mode.js"));
 const { canPlay, DemoPlayer, PLAY_REFUSED } = await import(path.join(APP, "site-claims/js/demo-player.js"));
 const { AssistantMount, TEMPLATE_STATUS, DEMO_BADGE_TEXT } = await import(path.join(APP, "site-claims/js/assistant-mount.js"));
 const { DEMO_STEPS, DEMO_QUESTIONS, decide } = await import(path.join(APP, "shared/demo-model.js"));
@@ -299,4 +299,99 @@ test("light theme is declared on every page, and no dark rules or the old '.x' c
   assert.doesNotMatch(css, /prefers-color-scheme/);
   assert.doesNotMatch(css, /(^|[\s,}])\.x[\s.:{,]/m, "a bare .x rule would also match the ledger's struck-through amount (span.a.x)");
   assert.match(css, /@container focus \(min-width: 600px\)/);
+});
+
+test("S-01: after Always allow, later hand-offs still draw a gate ('Allowed earlier'), and Revoke makes the next one ask again", async () => {
+  const page = await loadSamplePage(NOW);
+  const receiptForQr = (qr) => page.receipts.find((r) => r.payload === qr)?.id ?? null;
+  let engineRef = null;
+  const models = [];
+  const newModel = () => {
+    const m = new RelayModel({
+      ownHost: OWN, peerName: () => "QR Receipt Check",
+      standingGrant: (host) => AssistantMount.hasAlways(engineRef, host),
+      gateContext: () => ({ stays: STAYS, staysShort: "name, ID, no key, 5 receipts", receiptForQr }),
+    });
+    models.push(m);
+    return m;
+  };
+  let model = newModel();
+  const run = await demoTurn("Ask the QR checker what warning C08 on receipt 3 means.", {
+    consent: "always",
+    onTrace: (ev) => { if (ev.kind === "run" && ev.phase === "start" && models.length && model.status !== "idle") model = newModel(); model.onEvent(ev); },
+    onConsentAsked: (info) => model.consentAsked(info, STAYS, receiptForQr),
+    onConsentDecided: (info, d) => model.consentDecided(info, d),
+    more: [
+      { message: "Ask the QR checker what warning C08 on receipt 1 means.", before: (engine) => { engineRef = engine; } },
+      { message: "Ask the QR checker what warning C08 on receipt 2 means.", before: (engine) => { assert.equal(AssistantMount.revokeAlways(engine, PEER_HOST), true); assert.equal(AssistantMount.revokeAlways(engine, PEER_HOST), false); } },
+    ],
+  });
+  assert.equal(run.error, null, run.error?.stack);
+  // Turn 1: the card; turn 2: no card (the runtime crosses on its own); turn 3, after Revoke: a card again.
+  assert.deepEqual(run.cards.map((c) => /([A-Za-z0-9+/]{40,}={0,2})/.exec(c.requestText) && receiptForQr(/([A-Za-z0-9+/]{40,}={0,2})/.exec(c.requestText)[1])), [3, 2]);
+  const [first, second] = models;
+  assert.equal(first.consent.state, "always");
+  assert.equal(second.consent.state, "standing", "the second crossing is drawn as a gate decided earlier");
+  assert.equal(second.meta().consents, 1);
+  assert.match(second.consent.crosses[0], /^Receipt 1 QR text \(\d+ bytes\)$/);
+  assert.equal(second.consent.staysShort, "name, ID, no key, 5 receipts");
+  assert.match(second.consent.requestText, /^Explain warning C08 for this QR: /);
+  assert.ok(second.steps.some((s) => s.kind === "consent"), "a gate step exists on the standing turn");
+  const note = second.peerNotes.get(1);
+  assert.equal(note.state, "answered");
+  assert.equal(note.grant, "standing");
+  assert.match(peerWho(note.grant, true), /earlier Always allow \(until reload; no new click\)/);
+  assert.doesNotMatch(peerWho(note.grant, true), /after your OK/);
+  assert.match(peerWho("allowed", false), /after your OK$/);
+  const withNote = notesFor({ receipt: page.receipts[0], row: page.rows()[0], summary: page.getState().receipts[0], peer: note, mock: true });
+  assert.match(withNote.find((n) => n.tone === "peer").who, /earlier Always allow/);
+});
+
+test("S-02, S-07: the Decline answer names the receipt asked about; a missing amount has its own label", async () => {
+  const page = await loadSamplePage(NOW);
+  const run = await demoTurn("Ask the QR checker what warning C08 on receipt 1 means.", { consent: "decline" });
+  assert.match(run.result.text, /own check of receipt 1 still stands: its notes are in the receipt view\./);
+  assert.doesNotMatch(run.result.text, /in the table|receipt 3/);
+  const row = { verdict: "Warning" };
+  assert.equal(shortFinding({ id: "C11", status: "warning", message: "No claimed amount entered yet." }, row), "No claimed amount yet");
+  assert.equal(shortFinding({ id: "C11", status: "fail", message: "The claimed amount is not an amount of at least 0 with at most 2 decimals." }, row), "Claimed amount is not a valid amount");
+  assert.equal(shortFinding({ id: "C11", status: "fail", message: "Claimed 64.00 SAR, but the QR total is 46.00 SAR." }, row), "Claimed 64.00 ≠ QR 46.00");
+  // The library's own wording for a missing amount, so the label above stays in step with it.
+  const { checkBatch } = await import(path.join(APP, "shared/qrcheck-lib.js"));
+  const [r] = checkBatch([{ id: 1, label: "r", payload: page.receipts[0].payload, claimedTotal: "" }], { now: NOW });
+  assert.deepEqual(r.checks.find((c) => c.id === "C11"), { id: "C11", status: "warning", message: "No claimed amount entered yet." });
+});
+
+test("S-03: note markers and the paper footnote reach 4.5:1", () => {
+  const css = readFileSync(path.join(APP, "shared/site.css"), "utf8");
+  const token = (name) => new RegExp(`--${name}:\\s*(#[0-9A-Fa-f]{6})`).exec(css)[1];
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const markers = [...css.matchAll(/\.mk\.t-([a-z]+)[^{]*\{ background: (var\(--([a-z-]+)\)|#[0-9A-Fa-f]{6}); \}/g)];
+  assert.ok(markers.length >= 6, `${markers.length} marker rules`);
+  for (const m of markers) {
+    const bg = m[3] ? token(m[3]) : m[2];
+    assert.ok(ratio("#FFFFFF", bg) >= 4.5, `.mk.t-${m[1]} white on ${bg}: ${ratio("#FFFFFF", bg).toFixed(2)}`);
+  }
+  const fine = /\.receipt \.fine \{[^}]*color: (#[0-9A-Fa-f]{3,6})/.exec(css)[1];
+  const full = fine.length === 4 ? `#${fine[1]}${fine[1]}${fine[2]}${fine[2]}${fine[3]}${fine[3]}` : fine;
+  assert.ok(ratio(full, token("paper")) >= 4.5, `footnote ${full} on paper: ${ratio(full, token("paper")).toFixed(2)}`);
+});
+
+test("S-06, S-08: 'Use the demo' also clears a tab-only key slot; the publish templates are tracked", () => {
+  assert.ok(BYOK.includes(`"${LOOSE_KEY_SLOT}"`), "byok.js still uses the loose key slot");
+  const m = new Map([[LOOSE_KEY_SLOT, "sk-or-v1-fake"], [TAB_SLOTS.key, "sk-or-v1-fake"]]);
+  const session = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+  assert.equal(useDemoInThisTab(session), true);
+  assert.equal(session.getItem(LOOSE_KEY_SLOT), null);
+  assert.equal(session.getItem(TAB_SLOTS.key), "");
+  const site = readFileSync(path.join(APP, "site-claims/site.js"), "utf8");
+  assert.match(site, /Your key is only in this tab \(it was not saved in this browser\), so it is removed from this tab now/);
+  const ignore = readFileSync(path.join(APP, ".gitignore"), "utf8");
+  assert.match(ignore, /^\/publish\/$/m, "only the root publish/ folder is ignored");
+  assert.doesNotMatch(ignore, /^publish\/$/m);
+  for (const f of ["pages.yml.tmpl", "smoke.yml.tmpl", "LICENSE-codefixerZ"]) assert.ok(readFileSync(path.join(APP, "tools/publish", f), "utf8").length > 50, f);
 });

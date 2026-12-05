@@ -18,6 +18,10 @@ export function shortFinding(check, row) {
     case "C07": return "Total or VAT not a valid amount";
     case "C08": return "VAT not 15/115";
     case "C11": {
+      // qrcheck-lib checkBatch: a missing amount is a C11 warning ("No claimed amount entered yet.").
+      if (/^No claimed amount/.test(check.message)) return "No claimed amount yet";
+      if (/not an amount/.test(check.message)) return "Claimed amount is not a valid amount";
+      if (/no valid total/.test(check.message)) return "No QR total to compare with";
       const m = /Claimed ([\d.]+) SAR, but the QR total is ([\d.]+)/.exec(check.message);
       return m ? `Claimed ${m[1]} ≠ QR ${m[2]}` : "Claimed amount ≠ QR total";
     }
@@ -80,7 +84,7 @@ export function notesFor({ receipt, row, summary, policy = null, peer = null, mo
     const [title, body] = states[peer.state] || states.error;
     notes.push({
       tone: peer.state === "answered" ? "peer" : peer.state === "pending" ? "gate" : "muted", line, title, body,
-      who: peer.state === "answered" ? (mock ? "Ran in your tab after your OK · the wording is scripted (demo), the check result is real" : "Ran in your tab, on your model, after your OK") : "Agent relay",
+      who: peer.state === "answered" ? peerWho(peer.grant, mock) : "Agent relay",
     });
   }
   for (const f of summary?.policy_flags || []) {
@@ -96,6 +100,12 @@ export function notesFor({ receipt, row, summary, policy = null, peer = null, mo
   }
   notes.sort((a, b) => order.indexOf(a.line) - order.indexOf(b.line));
   return notes.map((note, i) => ({ n: i + 1, ...note }));
+}
+
+/** Who said note 2, and on whose permission: a click now, or an "Always allow" chosen earlier (QA S-01). */
+export function peerWho(grant, mock) {
+  const when = grant === "standing" ? "under your earlier Always allow (until reload; no new click)" : "after your OK";
+  return mock ? `Ran in your tab ${when} · the wording is scripted (demo), the check result is real` : `Ran in your tab, on your model, ${when}`;
 }
 
 /** The sentence under the verdict. */

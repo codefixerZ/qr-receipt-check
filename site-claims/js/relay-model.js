@@ -60,11 +60,15 @@ export function splitRequest(requestText) {
 
 export class RelayModel {
   /**
-   * :param options: {ownHost: this page's host, peerName(host) -> label}.
+   * :param options: {ownHost: this page's host, peerName(host) -> label,
+   *   standingGrant(host) -> true when the visitor chose "Always allow" for that host,
+   *   gateContext() -> {stays, staysShort, receiptForQr}}.
    */
-  constructor({ ownHost, peerName = (host) => host } = {}) {
+  constructor({ ownHost, peerName = (host) => host, standingGrant = () => false, gateContext = () => ({}) } = {}) {
     this.ownHost = ownHost;
     this.peerName = peerName;
+    this.standingGrant = standingGrant;
+    this.gateContext = gateContext;
     this.peerNotes = new Map();
     this.history = [];
     this.reset();
@@ -76,6 +80,7 @@ export class RelayModel {
     this.status = "idle";
     this.question = "";
     this.consent = null;
+    this.pendingRemote = null;
     this.answer = "";
     this.receiptId = null;
     this.crossed = false;
@@ -158,6 +163,22 @@ export class RelayModel {
       this.agentSteps.get(ev.origin)?.pop();
       return false;
     }
+    if (ev.kind === "tool" && ev.phase === "start" && ev.toolKind === "remote network") {
+      // What the runtime will send to the other site's agent: the gate shows it (QA S-01).
+      this.pendingRemote = { request: String(ev.args?.request ?? "") };
+      return false;
+    }
+    if ((ev.kind === "remote_fetch" || ev.kind === "remote_call") && ev.phase === "start" && !this.consent && this.pendingRemote && this.standingGrant(ev.peerOrigin)) {
+      // "Always allow" was chosen earlier: the runtime crosses without asking (Engine.requestConsent),
+      // so no consent hook fires. Draw the crossing anyway, as a gate decided earlier.
+      const ctx = this.gateContext() || {};
+      this.consentAsked({ peerLabel: this.peerName(ev.peerOrigin), peerOrigin: ev.peerOrigin, requestText: this.pendingRemote.request },
+        ctx.stays || [], ctx.receiptForQr || (() => null), ctx.staysShort || "");
+      this.consent.state = "standing";
+      this.consent.decidedAt = this.consent.askedAt;
+      if (this.receiptId !== null) this.peerNotes.delete(this.receiptId);
+      return true;
+    }
     if (ev.kind === "tool" && ev.phase === "start") {
       if (ev.toolKind !== "website") return false; // agents and other sites are drawn as their own steps
       let step = this.currentAgent(ev.origin);
@@ -207,7 +228,7 @@ export class RelayModel {
       if (ev.status === "ok") {
         this.returned = true;
         const text = this.peerAnswer || String(ev.responsePreview || "");
-        if (this.receiptId !== null) this.peerNotes.set(this.receiptId, { state: "answered", text, peer: ev.brand || this.peerName(ev.peerOrigin) });
+        if (this.receiptId !== null) this.peerNotes.set(this.receiptId, { state: "answered", text, peer: ev.brand || this.peerName(ev.peerOrigin), grant: this.consent?.state || "" });
         return false;
       }
       const timedOut = /did not answer within|timed? ?out|abort/i.test(String(ev.error || ""));
@@ -271,6 +292,11 @@ export class RelayModel {
     this.consent.state = decision === "decline" ? "declined" : decision === "always" ? "always" : "allowed";
     this.consent.decidedAt = Date.now();
     this.waitMs += this.consent.decidedAt - this.consent.askedAt;
+  }
+
+  /** The visitor revoked the standing "Always allow" for this gate's host. */
+  revoked() {
+    if (this.consent) this.consent.revoked = true;
   }
 
   /** The page's confirmation dialog opened for an agent's change. */

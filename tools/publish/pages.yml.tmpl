@@ -1,0 +1,73 @@
+# Deploys __SITE__/ to GitHub Pages (__URL__).
+# Repo settings: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+#
+# The job refuses to deploy a local configuration: it always runs
+# `configure --target production`, then the release check (no loopback or plain-HTTP
+# address in any published file; Claim Desk calls the hosted checker), then every test.
+name: Deploy __SITE__ to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # The spec repo (reference build script, check_partner.mjs, runtime, test harness), pinned.
+  AGENTIC_WEB_REPO: .spec/agentic-web
+  SPEC_COMMIT: c670081c4b15610d68901e3ff648e5ae03ad7e6f
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out the pinned spec repo
+        uses: actions/checkout@v4
+        with:
+          repository: cognizant-ai-labs/agentic-web
+          ref: ${{ env.SPEC_COMMIT }}
+          path: .spec/agentic-web
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dev tooling (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+        working-directory: tools
+      - name: Shared copies are in sync
+        run: node tools/sync-lib.mjs --check
+      - name: Configure for production and build both networks (--check)
+        run: node tools/configure.mjs --target production
+      - name: Release check (fails on any local address)
+        run: node tools/release-check.mjs --target production
+      - name: Tests
+        run: node --test "tests/*.test.mjs"
+      - name: The published network calls the hosted checker
+        run: |
+          grep -q '"https://codefixerz.github.io/qr-receipt-check/ksa_invoice_qr_check"' site-claims/claim_desk.network.json
+          ! grep -rEn 'https?://(127\.0\.0\.1|localhost|\[::1\])' __SITE__ --include='*.json' --include='*.html' --include='*.hocon'
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: __SITE__
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
