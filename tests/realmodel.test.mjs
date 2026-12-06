@@ -438,3 +438,11 @@ test("the mount installs the fallback from site code only, on the runtime's own 
   const net = JSON.parse(readFileSync(path.join(APP, "site-claims/claim_desk.network.json"), "utf8"));
   assert.equal(net.llm_config.model_name, GEMMA);
 });
+
+test("R-1: a 401/402/403 is never 'busy', even when its text says overloaded or rate-limited upstream", () => {
+  assert.equal(errorKind('LLM HTTP 401: {"error":{"message":"Provider overloaded"}}'), "auth");
+  assert.equal(errorKind('LLM HTTP 403: temporarily rate-limited upstream'), "auth");
+  assert.equal(errorKind('LLM HTTP 402: overloaded'), "credits");
+  assert.equal(errorKind("overloaded", 401), "auth");
+  assert.equal(errorKind('LLM HTTP 429: temporarily rate-limited upstream'), "busy");
+});

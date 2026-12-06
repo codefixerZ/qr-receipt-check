@@ -67,6 +67,10 @@ function clip(text, n) {
 export function errorKind(text, status = 0) {
   const t = String(text || "");
   const code = Number(status) || Number(/\bHTTP (\d{3})\b/.exec(t)?.[1]) || 0;
+  // The status decides first for refusals of the key itself, whatever the text says, so a
+  // 401/402/403 never counts as "busy" and never triggers a fallback request.
+  if (code === 401 || code === 403) return "auth";
+  if (code === 402) return "credits";
   if (/free-models-per-day|per[ -]?day\b|daily limit|today's free requests/i.test(t)) return "daily";
   if (/free-models-per-min|per[ -]?min(ute)?\b|tokens per minute|\b[TR]PM\b|this minute/i.test(t)) return "minute";
   if (/rate-limited upstream|temporarily rate-limited|busy at its provider|overloaded/i.test(t)) return "busy";
