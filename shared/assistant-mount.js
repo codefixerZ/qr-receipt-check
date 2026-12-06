@@ -7,12 +7,17 @@
 //    details and the exact call, and the site's own read-only check first (refusal = no dialog);
 //  - the consent card gets focus and a name for screen readers;
 //  - an optional hook that adds private context (sly_data) to each chat turn;
-//  - a readable hint under provider rate-limit errors (free models allow 50 requests a day).
+//  - a readable hint under provider rate-limit errors, by cause: the free model's provider is
+//    busy for everyone, or the visitor's own daily or per-minute limit (QA-REALMODEL D-2);
+//  - free-model fallback on openrouter.ai and one short sentence for any provider HTTP error
+//    instead of the raw JSON (model-fallback.js; QA-REALMODEL D-1);
+//  - after a failed turn, the agents box says it failed instead of "Done" (D-3);
 //  - a visible answer when an agent stops at its step limit (the runtime returns "") (QA-07);
 //  - a time limit on fetches of other sites' agent files, so a peer that never answers
 //    fails the call instead of hanging the chat (QA-08, NF-17);
 //  - clear labels for the AI settings fields, and the free OpenRouter option first (QA-13, QA-20).
 // The page keeps working when the runtime fails to load.
+import { installModelFallback, errorKind, adviceText } from "./model-fallback.js";
 
 /** A peer's public files must arrive within this time, or the call fails (NF-17: 60 s). */
 export const PEER_FETCH_TIMEOUT_MS = 30000;
@@ -24,6 +29,10 @@ export const TEMPLATE_STATUS = Object.freeze({ "Planning your trip…": "Working
 export const UNTRUSTED_CLICK_TEXT = "Ignored a click on the consent card that did not come from the visitor.";
 export const DEMO_BADGE_TEXT = "Demo · scripted model, no key";
 export const EMPTY_ANSWER_TEXT = "The AI model returned an empty answer. Try asking again, or choose another model in AI model settings.";
+/** The agents box after a turn that failed (the runtime says "Done" whatever the outcome). */
+export const FAILED_STATUS_TEXT = "Stopped: the turn failed. The reason is in the chat.";
+/** A chat message that is a provider limit or provider failure (gets the advice line). */
+export const PROVIDER_LIMIT_RE = /\b429\b|rate.?limit|too many requests|quota|busy at its provider|down or overloaded/i;
 
 export class AssistantMount {
   /**
@@ -46,6 +55,10 @@ export class AssistantMount {
     AssistantMount.guardPeerFetch(new URL(siteBase).origin);
     try {
       const { boot } = await import(new URL("runtime/index.js", siteBase).href);
+      // The same module instance the runtime's engine uses (same URL), so its model calls
+      // get the free-model fallback and readable errors. No runtime file is changed.
+      const { LlmClient } = await import(new URL("runtime/llm.js", siteBase).href);
+      this.fallback = installModelFallback(LlmClient, { onAnswer: (answer) => this.config.onModelAnswer?.(answer) });
       const booted = await boot("#agent-app", {
         originUrl: siteBase,
         sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
@@ -60,6 +73,7 @@ export class AssistantMount {
       this.guardConsentClicks();
       if (typeof this.config.slyData === "function") this.wrapTurns(engine);
       AssistantMount.wrapStepLimit(engine, (text) => this.config.onAnswer?.(text));
+      AssistantMount.watchTurnOutcome(engine);
       AssistantMount.fixTemplateCopy();
       AssistantMount.polishSettings();
       this.watchProviderErrors();
@@ -196,12 +210,52 @@ export class AssistantMount {
     if (!root || typeof MutationObserver !== "function") return;
     const fix = () => {
       for (const node of root.querySelectorAll("#ns-status-text, .ns-turn-status-text")) {
-        const better = TEMPLATE_STATUS[node.textContent];
+        const better = AssistantMount.statusFor(node.textContent, AssistantMount.lastTurnFailed);
         if (better) node.textContent = better;
       }
     };
     fix();
     new MutationObserver(fix).observe(root, { childList: true, subtree: true, characterData: true });
+  }
+
+  /**
+   * The site's words for a runtime status text, or null to keep it. The runtime's "Done"
+   * text comes at the end of every turn, failed or not (QA-REALMODEL D-3).
+   */
+  static statusFor(text, failed = false) {
+    if (failed && text === "Done — see your answer on the left.") return FAILED_STATUS_TEXT;
+    return TEMPLATE_STATUS[text] || null;
+  }
+
+  /**
+   * D-3: when a turn fails, the agents box ("Agents working for you") says so, and this
+   * site's agent is not marked done. The runtime's trace listener runs first (it was added
+   * at boot), so this overrides its "Done" text for the same event.
+   */
+  static watchTurnOutcome(engine) {
+    if (!engine?.trace || typeof document === "undefined") return;
+    engine.trace.addEventListener("event", (e) => {
+      const ev = e.detail;
+      if (ev?.kind !== "run") return;
+      if (ev.phase === "start") AssistantMount.lastTurnFailed = false;
+      if (ev.phase !== "end") return;
+      AssistantMount.lastTurnFailed = ev.status === "error";
+      if (AssistantMount.lastTurnFailed) AssistantMount.markTurnFailed(document.querySelector("#agent-app"));
+    });
+  }
+
+  /** Put the failed state on the runtime's agents box (status line and this site's node). */
+  static markTurnFailed(root) {
+    if (!root) return;
+    const text = root.querySelector("#ns-status-text");
+    if (text) text.textContent = FAILED_STATUS_TEXT;
+    // The first node is this site's own agent (ui.js adds it first).
+    const local = root.querySelector("#ns-anodes .ns-anode");
+    if (local && !local.classList.contains("active")) {
+      local.classList.remove("done");
+      local.classList.add("failed");
+      local.querySelector(".ns-adot")?.setAttribute("title", "failed");
+    }
   }
 
   /**
@@ -488,19 +542,31 @@ export class AssistantMount {
     }, true);
   }
 
-  /** Under a provider error that mentions a rate limit, add plain advice (AC-49). */
+  /**
+   * Under a provider error that mentions a rate limit, add plain advice (AC-49), by cause:
+   * the provider busy for everyone (wait a minute) is not the visitor's daily limit (D-2).
+   * With config.onUseDemo, a "Use the demo" button follows (not in the demo itself).
+   */
   watchProviderErrors() {
     const msgs = document.querySelector("#ns-msgs");
     if (!msgs || typeof MutationObserver !== "function") return;
-    const hint = "Free models allow about 50 requests a day (OpenRouter free tier) and a few per minute. Try again later, or use another key in AI model settings. The checks on this page keep working without AI.";
     const observer = new MutationObserver(() => {
       for (const msg of msgs.querySelectorAll(".ns-msg:not([data-rate-hint])")) {
         const text = msg.textContent || "";
-        if (/\b429\b|rate.?limit|too many requests|quota/i.test(text)) {
-          msg.setAttribute("data-rate-hint", "1");
+        if (PROVIDER_LIMIT_RE.test(text)) {
+          const kind = errorKind(text);
+          msg.setAttribute("data-rate-hint", kind);
           const note = document.createElement("p");
           note.className = "small";
-          note.textContent = hint;
+          note.textContent = adviceText(kind);
+          if (typeof this.config.onUseDemo === "function" && !this.engine?.mockLLM) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "link-button use-demo";
+            button.textContent = "Use the demo";
+            button.addEventListener("click", () => this.config.onUseDemo());
+            note.append(" ", button);
+          }
           msg.append(note);
         }
       }

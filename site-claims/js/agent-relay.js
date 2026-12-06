@@ -33,7 +33,8 @@ export class AgentRelay {
   /**
    * :param container: The relay panel (section#relay).
    * :param options: {ownHost, peerHost, peerName, stays() -> string[], receiptForQr(qr),
-   *   answerConsent(decision, event) -> bool, onShowReceipt(id), onChange(model)}.
+   *   answerConsent(decision, event) -> bool, onShowReceipt(id), onChange(model),
+   *   peerLabel, onViewTrace() opens the runtime's Developer trace}.
    */
   constructor(container, options = {}) {
     this.el = container;
@@ -41,6 +42,7 @@ export class AgentRelay {
     this.model = new RelayModel({
       ownHost: options.ownHost,
       peerName: options.peerName || ((h) => h),
+      peerLabel: options.peerLabel || "the other site",
       standingGrant: (host) => !!options.standingGrant?.(host),
       gateContext: () => ({ stays: options.stays?.() || [], staysShort: options.staysShort?.() || "", receiptForQr: options.receiptForQr || (() => null) }),
     });
@@ -198,6 +200,11 @@ export class AgentRelay {
       card.append(el("span", { class: "sub", text: step.text }));
     } else {
       card.append(el("span", { class: "sub", dir: "auto", text: step.text || "" }));
+      // D-1: the short reason here; the provider's raw answer is in the runtime's own trace.
+      if (step.rawTrace && this.options.onViewTrace) {
+        card.append(el("span", { class: "ans-links" },
+          el("button", { type: "button", class: "link-button", onclick: () => this.options.onViewTrace(), text: "View raw trace" })));
+      }
     }
     if (step.cross === "out") li.append(el("span", { class: "gate-x lr", "aria-label": "crossed to the other site", text: "→" }));
     if (step.kind === "answer" && step.back) li.append(el("span", { class: "gate-x rl", "aria-label": "answer came back", text: "←" }));

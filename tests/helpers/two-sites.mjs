@@ -112,9 +112,10 @@ export async function setUp(decide, options = {}) {
 /**
  * Run one visitor turn.
  *
+ * :param options: {slyData, visitorModel, router: the router base URL (default ROUTER)}.
  * :return: {result, error, cards, trace, confirms, engine}.
  */
-export async function runTurn(setup, message, { slyData, visitorModel = "" } = {}) {
+export async function runTurn(setup, message, { slyData, visitorModel = "", router = ROUTER } = {}) {
   const { web, options } = setup;
   const cards = [];
   const confirms = [];
@@ -125,7 +126,7 @@ export async function runTurn(setup, message, { slyData, visitorModel = "" } = {
   let error = null;
   let engine = null;
   try {
-    engine = new Engine({ originUrl: CLAIMS, byokKey: KEY, routerOverride: ROUTER, modelOverride: visitorModel });
+    engine = new Engine({ originUrl: CLAIMS, byokKey: KEY, routerOverride: router, modelOverride: visitorModel });
     engine.onConsent = async (info) => {
       cards.push({ ...info, requestsBefore: web.requests.length, checkerRequestsBefore: web.requestsTo(CHECKER, null).length });
       return options.consent || "allow";

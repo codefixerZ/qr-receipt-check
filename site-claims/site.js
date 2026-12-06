@@ -9,9 +9,10 @@ import { DeskPage } from "./js/desk-page.js";
 import { installDemoRouter, DEMO_MODEL_PATH, DEMO_STEPS } from "./js/demo-model.js";
 import { AgentRelay } from "./js/agent-relay.js";
 import { DeskUI } from "./js/app.js";
-import { DemoPlayer } from "./js/demo-player.js";
+import { DemoPlayer, chipsLabel } from "./js/demo-player.js";
 import { savedSetupName, useDemoInThisTab, leaveDemoInThisTab, demoOverrideActive, DEMO_FLAG } from "./js/model-mode.js";
 import { el, clear } from "./js/render.js";
+import { modelPlan } from "./js/model-fallback.js";
 
 export const GREETING = "I can tell you which receipts can't go into this claim and why, ask the QR Receipt Check site what a check means, and exclude, recategorise or finalise when you ask. You confirm every change.";
 
@@ -28,6 +29,8 @@ export const mount = new AssistantMount({
   onReviewAsked: (items) => relay?.reviewAsked(items),
   onReviewDecided: (confirmed) => relay?.reviewDecided(confirmed),
   onAnswer: (text) => relay?.setAnswer(text),
+  // D-2: under a provider limit in the chat, the demo is one click away.
+  onUseDemo: () => $("mode-demo").click(),
   // After a dialog or the gate, keep the visitor where they were: not the chat box far below.
   focusAfterDecision: () => {
     const active = document.activeElement;
@@ -118,6 +121,12 @@ function setUpModeSwitch(engine) {
   return { demo, saved };
 }
 
+/** Open the runtime's own Developer trace (raw events, provider answers included). */
+function openRawTrace() {
+  document.querySelector("#ns-devtoggle")?.click();
+  $("assistant").scrollIntoView?.({ block: "start", behavior: "smooth" });
+}
+
 function renderModelLine(engine, mode) {
   const line = $("model-line");
   clear(line);
@@ -131,21 +140,25 @@ function renderModelLine(engine, mode) {
     line.append(el("button", { type: "button", class: "link-button", onclick: () => $("mode-mine").click(), text: "Use your own model" }));
   } else {
     const model = engine.modelOverride || engine.top?.network?.config?.llm_config?.model_name || "your model";
-    line.append(` Model: ${model} via ${hostOf(engine.top?.llm?.baseUrl) || "your provider"} · `,
+    const plan = modelPlan(engine.top?.llm?.baseUrl, model, { mock: engine.mockLLM });
+    line.append(` Model: ${model} via ${hostOf(engine.top?.llm?.baseUrl) || "your provider"}`);
+    if (plan.length > 1) {
+      line.append(el("span", {
+        class: "fallbacks", title: `If it is busy, the page asks next: ${plan.slice(1).join(", ")}. The model that answers is named here.`,
+        text: `, then ${plan.length - 1} free fallback${plan.length === 2 ? "" : "s"} if busy`,
+      }));
+    }
+    line.append(el("span", { id: "model-answered", "aria-live": "polite" }), " · ",
       el("button", { type: "button", class: "link-button", onclick: () => { $("assistant").scrollIntoView?.({ block: "start", behavior: "smooth" }); setTimeout(() => document.querySelector("#ns-input")?.focus({ preventScroll: true }), 300); }, text: "Ask anything in the chat ↓" }), " · ");
     line.append(el("button", { type: "button", class: "link-button", onclick: () => $("mode-demo").click(), text: "Use the demo" }));
   }
-  line.append(" · ", el("button", {
-    type: "button", class: "link-button", onclick: () => {
-      document.querySelector("#ns-devtoggle")?.click();
-      $("assistant").scrollIntoView?.({ block: "start", behavior: "smooth" });
-    }, text: "View raw trace",
-  }));
+  line.append(" · ", el("button", { type: "button", class: "link-button", onclick: openRawTrace, text: "View raw trace" }));
 }
 
-function setUpChips(player, engine) {
+function setUpChips(player, engine, demo = true) {
   const box = $("demo-chips");
   clear(box);
+  box.setAttribute("aria-label", chipsLabel(demo));
   // Built once and updated in place, so a chip keeps keyboard focus while the turn runs.
   const buttons = DEMO_STEPS.map((step) => {
     const button = el("button", {
@@ -164,7 +177,9 @@ function setUpChips(player, engine) {
     const next = player.next();
     const running = turnActive() || relay?.model.status === "running";
     for (const [step, button] of buttons) {
-      button.className = `chip${next?.id === step.id ? " next" : ""}${player.done.has(step.id) ? " done" : ""}`;
+      const failed = player.failed?.has(step.id) && !player.done.has(step.id);
+      button.className = `chip${next?.id === step.id ? " next" : ""}${player.done.has(step.id) ? " done" : ""}${failed ? " failed" : ""}`;
+      button.title = failed ? `${step.question} (the last try failed: ask again)` : step.question;
       // A final claim takes no more changes: the exclude and finalise questions are off.
       button.disabled = !engine || running || (!!DeskPage.page.final && ["remove", "exclude", "finalise"].includes(step.id));
     }
@@ -203,6 +218,8 @@ if (typeof window !== "undefined") {
     relay = new AgentRelay($("relay"), {
       ownHost: location.host,
       peerName: (host) => (host === hostOf(peerUrl) ? "QR Receipt Check" : host),
+      peerLabel: "QR Receipt Check",
+      onViewTrace: openRawTrace,
       stays: () => stays(engine),
       staysShort: () => {
         const n = Math.max(0, DeskPage.page.receipts.length - 1);
@@ -244,6 +261,14 @@ if (typeof window !== "undefined") {
           DeskUI.select(model.receiptId);
           DeskUI.ring(model.receiptId);
         }
+        // D-4: the tour moves on only after an answered turn.
+        if (lastStatus === "running" && (model.status === "done" || model.status === "error")) player.settle(model.status === "done");
+        const answered = $("model-answered");
+        if (answered) {
+          const text = model.answeredLine();
+          const shown = text ? ` · ${text}` : "";
+          if (model.status !== "running" && answered.textContent !== shown) answered.textContent = shown;
+        }
         lastStatus = model.status;
         drawChips();
       },
@@ -256,12 +281,12 @@ if (typeof window !== "undefined") {
       relay.changed();
     };
     relay.attach(engine.trace);
-    drawChips = setUpChips(player, engine);
+    drawChips = setUpChips(player, engine, mode.demo);
     // The chips follow the chat's busy state (a turn started from the chat box, too).
     const bar = document.querySelector("#agent-app .ns-inputbar");
     if (bar) new MutationObserver(() => drawChips()).observe(bar, { attributes: true, attributeFilter: ["data-turn-active"] });
   } else {
-    setUpChips(player, null);
+    setUpChips(player, null, mode.demo);
   }
   renderModelLine(engine, mode);
   $("play-demo").addEventListener("click", async () => {

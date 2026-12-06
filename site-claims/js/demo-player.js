@@ -6,6 +6,11 @@
 // it only ever sends the questions the script answers (risk 3).
 import { DEMO_STEPS } from "./demo-model.js";
 
+/** The chips' accessible name says what answers them (QA-REALMODEL D-5). */
+export function chipsLabel(demo) {
+  return demo ? "Scripted questions (demo, no AI)" : "Suggested questions for your model";
+}
+
 export const PLAY_REFUSED = "The demo cannot start: the assistant's consent card is not in place, so nothing was sent. Reload the page; everything else works without it.";
 
 /**
@@ -29,11 +34,33 @@ export class DemoPlayer {
   constructor(options) {
     this.options = options;
     this.done = new Set();
+    this.failed = new Set();
+    this.pending = null;
   }
 
-  /** The next scripted step the visitor has not asked yet. */
+  /**
+   * The next scripted step not yet answered. A step whose turn failed stays next, so the
+   * tour does not move on past it (QA-REALMODEL D-4).
+   */
   next() {
     return DEMO_STEPS.find((s) => !this.done.has(s.id)) || null;
+  }
+
+  /**
+   * The turn of the last asked step ended. Only an answered turn moves the tour on.
+   *
+   * :param ok: True when the turn ended with an answer, false when it failed.
+   */
+  settle(ok) {
+    const id = this.pending;
+    if (!id) return;
+    this.pending = null;
+    if (ok) {
+      this.done.add(id);
+      this.failed.delete(id);
+    } else {
+      this.failed.add(id);
+    }
   }
 
   /**
@@ -57,7 +84,7 @@ export class DemoPlayer {
     const input = document.querySelector("#ns-input");
     input.value = step.question;
     document.querySelector("#ns-send").click();
-    this.done.add(step.id);
+    this.pending = step.id;
     return true;
   }
 
@@ -72,6 +99,8 @@ export class DemoPlayer {
     if (!loaded) return false;
     this.options.select?.(3);
     this.done.clear();
+    this.failed.clear();
+    this.pending = null;
     await new Promise((resolve) => setTimeout(resolve, 500));
     return this.ask("c08");
   }

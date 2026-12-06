@@ -9,6 +9,9 @@
 //    visitor's decision) and the confirmation-dialog hook (asked, confirmed or not).
 // "Crosses the gate" is the request text the consent card shows, which is what the runtime
 // sends to the other site's agent. "Stays on this side" is worked out from the page's data.
+// Also read: this site's own "model_fallback" note (model-fallback.js), when a busy free model
+// was swapped for the next one, so the panel can say which model answered.
+import { FALLBACK_NOTE, parseProviderError, friendlyText, shortModel } from "./model-fallback.js";
 
 /** The trace fields this file reads, by event kind. tests/relay.test.mjs pins them. */
 export const RELAY_TRACE_FIELDS = Object.freeze({
@@ -29,6 +32,15 @@ const CHECK_RE = /\bC(0[1-9]|1[0-2])\b/g;
 function short(value, n = 90) {
   const s = typeof value === "string" ? value : JSON.stringify(value ?? "");
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+/**
+ * A failed turn's reason as one short sentence (QA-REALMODEL D-1). The runtime's raw
+ * "LLM HTTP 429: {json…}" becomes plain words; the raw text stays in the trace.
+ */
+export function readableError(text) {
+  const info = parseProviderError(text);
+  return info ? friendlyText(info) : String(text || "");
 }
 
 /** The demo script's closing note; the relay's SCRIPTED tag already says it. */
@@ -62,10 +74,11 @@ export class RelayModel {
   /**
    * :param options: {ownHost: this page's host, peerName(host) -> label,
    *   standingGrant(host) -> true when the visitor chose "Always allow" for that host,
-   *   gateContext() -> {stays, staysShort, receiptForQr}}.
+   *   gateContext() -> {stays, staysShort, receiptForQr}, peerLabel: the other site's name}.
    */
-  constructor({ ownHost, peerName = (host) => host, standingGrant = () => false, gateContext = () => ({}) } = {}) {
+  constructor({ ownHost, peerName = (host) => host, standingGrant = () => false, gateContext = () => ({}), peerLabel = "the other site" } = {}) {
     this.ownHost = ownHost;
+    this.peerLabel = peerLabel;
     this.peerName = peerName;
     this.standingGrant = standingGrant;
     this.gateContext = gateContext;
@@ -88,6 +101,8 @@ export class RelayModel {
     this.models = 0;
     this.mock = false;
     this.respModel = "";
+    this.askedModel = "";
+    this.fallbacks = [];
     this.durationMs = 0;
     this.waitMs = 0;
     this.agentSteps = new Map();
@@ -137,7 +152,10 @@ export class RelayModel {
       this.durationMs = Number(ev.durationMs) || 0;
       if (ev.status === "error") {
         this.status = "error";
-        this.add({ lane: "desk", kind: "error", title: "The turn failed", text: short(ev.error || "", 200) });
+        // Said only when it is true: no consent given in this turn and nothing went over.
+        const passed = this.crossed || ["allowed", "always", "standing"].includes(this.consent?.state);
+        const text = `${short(readableError(ev.error), 280)}${passed ? "" : ` Nothing was sent to ${this.peerLabel}.`}`;
+        this.add({ lane: "desk", kind: "error", title: "The turn failed", text, rawTrace: true });
       } else {
         this.status = "done";
         if (!this.answer) this.answer = withoutDemoNote(ev.answerPreview);
@@ -239,10 +257,45 @@ export class RelayModel {
     if (ev.kind === "model_call" && ev.phase === "end") {
       this.models += 1;
       this.mock ||= ev.mock === true;
-      if (ev.respModel) this.respModel = String(ev.respModel);
+      if (ev.status !== "error") {
+        if (ev.respModel) this.respModel = String(ev.respModel);
+        if (ev.model) this.askedModel = String(ev.model);
+      }
+      return true;
+    }
+    if (ev.kind === FALLBACK_NOTE) {
+      this.fallbacks.push({ from: String(ev.from || ""), to: String(ev.to || ""), status: ev.httpStatus, reason: String(ev.reason || "") });
       return true;
     }
     return false;
+  }
+
+  /**
+   * The model that answered this turn's last successful model call, as the provider named
+   * it (respModel), else the model asked; and the busy models skipped on the way.
+   *
+   * :return: {model, skipped: [{model, reason}…]} or null before any answer.
+   */
+  answeredBy() {
+    const model = this.respModel || this.askedModel;
+    if (!model) return null;
+    const skipped = new Map();
+    for (const f of this.fallbacks) if (f.from && f.from !== model && f.from !== this.askedModel) skipped.set(f.from, f.reason);
+    return { model, skipped: [...skipped].map(([m, reason]) => ({ model: m, reason })) };
+  }
+
+  /**
+   * The relay's model line after a turn (real model only): the model that actually
+   * answered, and which busy free models were skipped. "" while running and in the demo.
+   */
+  answeredLine() {
+    if (this.mock) return "";
+    if (this.status === "error") return "Last turn failed: the reason is in the relay and the chat";
+    if (this.status !== "done") return "";
+    const who = this.answeredBy();
+    if (!who) return "";
+    const skipped = who.skipped.map((s) => `${shortModel(s.model)} ${s.reason === "busy" ? "busy" : "unavailable"}`);
+    return `Answered by ${who.model}${skipped.length ? ` (fallback: ${skipped.join(", ")})` : ""}`;
   }
 
   currentAgent(origin) {

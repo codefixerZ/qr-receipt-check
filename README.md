@@ -26,7 +26,7 @@ that site's bridge frame, and every check result quoted. The script only answers
 tour questions; for anything else it points you to your own model.
 
 **My model.** The site never pays for AI. You choose the model. Free options:
-- **Connect with OpenRouter** (free model `google/gemma-4-31b-it:free`, no card, about 50 requests a day).
+- **Connect with OpenRouter** (free model `google/gemma-4-31b-it:free`, no card, about 50 requests a day). Free models are often busy at their provider (HTTP 429 "temporarily rate-limited upstream", a limit shared by everyone). Then the page waits a moment and asks the next free model, `nvidia/nemotron-3-ultra-550b-a55b:free`, then `baidu/ernie-5.5-flash-preview:free`: at most 3 requests per model step, never for your own daily or per-minute limit, a paid model or another provider. The relay's model line names the model that actually answered.
 - A Google AI Studio free-tier key.
 - A Groq free-tier key. Groq's 8K tokens/minute limit is below one QR-checker question (about 10K tokens across 4 calls), so expect a rate-limit message on that step.
 - No AI at all: every check, the receipt list, exclusions, finalising and the CSV work without a model.
@@ -130,11 +130,12 @@ before anything is sent.
 | `site-*/runtime/` | Reference runtime from the spec repo, unchanged |
 | `site-*/site.js`, `site-actions.js`, `js/assistant-mount.js` | Mounting, site actions, confirmation dialogs; only a real click (`event.isTrusted`) answers the consent card or confirms a dialog |
 | `shared/demo-model.js` | Demo · no key: the scripted model, answering in the page at the manifest's default router |
+| `shared/model-fallback.js` | Free-model fallback on openrouter.ai (wraps the runtime's `LlmClient.chat` from site code; no runtime edit) and one short sentence for any provider HTTP error; the raw answer stays in the trace |
 | `site-claims/js/relay-model.js`, `agent-relay.js` | The Agent relay: steps from the runtime trace (`relay-model.js`, no DOM) and the panel |
 | `site-claims/js/receipt-focus.js`, `demo-player.js`, `model-mode.js` | Receipt view with numbered notes; the Play driver; the Demo / My model switch |
 | `site-checker/bridge/bridge-actions.js` | The two reads shared with other sites |
 | `site-*/conformance.html` | Spec clause → file → evidence, plus a no-key self-test |
-| `tests/` | `qrcheck-lib`, `qr-decode`, `desk`, `two-sites` (the real runtime with a scripted model), `demo-mode`, `relay` (the relay from a real trace; pinned runtime fields, classes and storage slots) and `conformance` tests |
+| `tests/` | `qrcheck-lib`, `qr-decode`, `desk`, `two-sites` (the real runtime with a scripted model), `demo-mode`, `relay` (the relay from a real trace; pinned runtime fields, classes and storage slots), `realmodel` (free-model fallback and provider errors on the real runtime with a stub router; failed-turn states) and `conformance` tests |
 | `tools/` | sync, configure, release check, static server, cross-origin check, fixture images, mock router |
 
 ## Known limits
@@ -146,7 +147,9 @@ before anything is sent.
 - Light theme only, by design: one checked palette (every page declares `color-scheme: light`).
 - The relay's gate and the runtime's consent card both offer Allow/Decline (the relay forwards to the card), so a screen reader meets two sets of consent buttons.
 - Runtime (unchanged reference copy) limits, and what this site does about them:
-  - Provider errors are shown as raw JSON (upstream issue #130). We add a plain hint under rate-limit errors.
+  - Provider errors are shown as raw JSON (upstream issue #130). We turn any provider HTTP error into one short sentence (the raw answer stays in **View raw trace**), and the advice under it names the cause: the free model busy for everyone (wait a minute), or your own daily or per-minute limit. **Use the demo** is one click away.
+  - The runtime builds the model request itself, so it cannot send OpenRouter's `models` fallback list. The free-model fallback retries in the page instead (each attempt is its own LLM row in the trace). It covers the runtime's default runner only, not `?runner=langchain`.
+  - The runtime's agents box says "Done" after every turn, also a failed one. After a failed turn we show "Stopped: the turn failed" and mark this site's agent failed, and the tour's next step stays on the failed question.
   - The runtime's chat and settings fields have weak labels and misleading placeholders (#135). We add `aria-label`s and clearer placeholders, and list Connect with OpenRouter first.
   - The runtime's busy text says "Planning your trip…" (from its template). We replace it with "Working on your question…".
   - With no consent hook, a bare runtime Engine allows every peer (headless default). The page's Play driver refuses to run unless the runtime's own consent card is in place and wrapped by this page.
